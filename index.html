@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#070b0e">
+<title>Battle of Suki</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=LINE+Seed+JP:wght@400;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body class="menu">
+<canvas id="c"></canvas>
+<div id="fade"></div><div class="bar top"></div><div class="bar bot"></div>
+<div id="hud">
+  <div id="marks"></div>
+  <section id="obj"><h3 id="obj-t"></h3><p id="obj-s"></p></section>
+  <div id="turrets"><div id="t0"><i></i><b>WOTAN</b></div><div id="t1"><i></i><b>FAFNIR</b></div><div id="t2"><i></i><b>NIDHÖGG</b></div></div>
+  <div id="army"><b id="troops">296</b><span id="troops-n">of 296 deployed</span></div>
+  <div id="dmg"></div>
+  <div id="lock">It has seen you. Get behind a rock!</div><div id="prompt"></div><div id="prog"><span id="prog-l"></span><i></i></div>
+  <div id="squad"><header><b id="sq-n"></b><span id="sq-s"></span></header><div><span><b id="sqn0">Gatot</b><i id="sq0"></i></span><span><b id="sqn1">Rusdi</b><i id="sq1"></i></span><span><b id="sqn2">Aimar</b><i id="sq2"></i></span><span><b id="sqn3">Amba</b><i id="sq3"></i></span></div></div>
+  <p id="me">SERGEANT</p><div id="hp"><i></i></div>
+  <div id="arm"><p id="scan"><kbd>Q</kbd> Scan<i></i></p><div id="shield"><header><b id="sh-s">Shield ready</b><kbd id="sh-k">Click</kbd></header><i></i></div></div>
+</div>
+<div id="title"></div><div id="credits"></div>
+<div id="watch"><b id="w-scene"></b><button id="w-pause">Pause</button><button id="w-next">Next scene</button><button id="w-mute">Sound off</button><button id="w-full">Full screen</button><button id="w-exit">Main menu</button></div>
+<div id="toast"></div><div id="card"><h2></h2><p></p></div>
+<div id="sub"><b id="sub-w"></b><span id="sub-t"></span></div><div id="skip"><kbd>Enter</kbd> Skip</div>
+<main id="menu">
+  <h1><span>Battle of</span> Suki</h1>
+  <p class="lead">Year 6969. The four great continents of Ngawi have broken apart, and the dictators of Suki rule from behind this wall. King Nasir, Warlord of the Ngawi Empire, sends nearly three hundred soldiers to end it. No rifle can scratch what is waiting there. Get HAMMER and their bomb to the foot of each tower.</p>
+  <form id="who"><label for="nm">Sergeant</label><input id="nm" name="nm" type="text" maxlength="14" placeholder="Your name" autocomplete="off" autocapitalize="words" spellcheck="false"></form>
+  <div class="btns"><button id="go">Begin the assault</button><button id="go2" class="ghost">Skip to the beach</button><button id="go3" class="ghost">Director mode</button></div>
+  <p class="hint">Director mode plays the whole story as a film. You only watch.</p>
+  <dl><div><dt>W A S D</dt><dd>Move</dd></div><div><dt>Shift</dt><dd>Sprint</dd></div><div><dt>C</dt><dd>Crouch</dd></div><div><dt>Left click</dt><dd>Shield, while crouched</dd></div><div><dt>F</dt><dd>Send the bomb squad</dd></div><div><dt>Q</dt><dd>Scan the tower</dd></div><div><dt>Space</dt><dd>Jump</dd></div><div><dt>M</dt><dd>Sound</dd></div></dl>
+  <p class="touch">On a phone you watch the whole story in Director mode, sideways and full screen. To fight in it yourself, open this page on a computer.</p>
+  <p class="touch home">On iPhone, tap Share, then Add to Home Screen, to watch without the browser bars.</p>
+  <footer>Copyright © 2026 Denslab Production</footer>
+</main>
+<div id="pause"><h2>Paused</h2><div class="btns"><button id="resume">Resume</button><button id="quit" class="ghost">Main menu</button></div></div>
+<div id="over"><h2 id="ov-h"></h2><p id="ov-p"></p><dl><div><dt id="ov-a"></dt><dd>Soldiers alive</dd></div><div><dt id="ov-t"></dt><dd>Assault time</dd></div><div><dt id="ov-k"></dt><dd>Soldiers lost</dd></div><div><dt id="ov-d"></dt><dd>Times a medic saved you</dd></div></dl><div class="btns"><button id="again">Assault again</button><button id="tomenu" class="ghost">Main menu</button></div></div>
+<div id="load">Preparing the beach</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
