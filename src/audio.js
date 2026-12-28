@@ -9,8 +9,12 @@ export const audioState = { muted: false, muffled: 0, film: false };
 export const bus = () => ac ? { ac, master, verb, vox, tune, noiseB, brownB } : null;
 // Berkas suara buatan sendiri: audio/music/M01.mp3, audio/voice/<kunci>.mp3, audio/sfx/<nama>.mp3
 export const slots = { music: {}, voice: {}, sfx: {} };
-export async function findSlots() { try { const r = await fetch('audio/files.json'); if (r.ok) for (const p of await r.json()) { const m = /^(music|voice|sfx)\/([\w-]+)\.\w+$/.exec(p); if (m) slots[m[1]][m[2]] = { url: 'audio/' + p }; } } catch { /* tanpa berkas: semua memakai suara sintetis */ } }
-export function sample(s) { return s.job ||= fetch(s.url).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b)).then((b) => (s.buf = b)).catch(() => (s.bad = true)); }
+export async function findSlots() { try { const r = await fetch('audio/files.json'); if (r.ok) for (const p of await r.json()) { if (p.pack) { const get = openPack('audio/' + p.pack); for (const k of p.names) slots.sfx[k] = { get data() { return get(k); } }; continue; } const m = /^(music|voice|sfx)\/([\w-]+)\.\w+$/.exec(p); if (m) slots[m[1]][m[2]] = { url: 'audio/' + p, voice: m[1] === 'voice' }; } } catch { /* tanpa berkas: semua memakai suara sintetis */ } }
+// Dialog dibuka pada 24 kHz, sama seperti rekamannya, supaya 238 kalimat tidak memakan memori ponsel
+let low = null; const opener = (s) => { if (!s.voice) return ac; try { return low ||= new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 24000); } catch { return ac; } };
+export function sample(s) { return s.job ||= (s.data || fetch(s.url).then((r) => r.arrayBuffer())).then((b) => opener(s).decodeAudioData(b)).then((b) => (s.buf = b)).catch(() => (s.bad = true)); }
+// Di halaman publik semua efek ada dalam satu berkas, audio/sfx.pack: panjang daftar (4 byte), daftar [nama, ukuran], lalu isinya berurutan
+function openPack(url) { const job = fetch(url).then((r) => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then((b) => { const n = new DataView(b).getUint32(0, true), L = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), parts = {}; let at = 4 + n; for (const [k, size] of L) { parts[k] = b.slice(at, at + size); at += size; } return parts; }); return (k) => job.then((p) => p[k]); }
 
 function buf(sec, fn) { const b = ac.createBuffer(1, ac.sampleRate * sec, ac.sampleRate), d = b.getChannelData(0); fn(d); return b; }
 export function initAudio() {
@@ -28,8 +32,9 @@ export function initAudio() {
   for (const [fr, dt] of [[36.7, 0], [36.7, 9], [55, -6], [73.4, 5], [87.3, -4]]) { const q = ac.createOscillator(), qg = ac.createGain(), ff = ac.createBiquadFilter(); q.type = 'sawtooth'; q.frequency.value = fr; q.detune.value = dt; ff.type = 'lowpass'; ff.frequency.value = 210; ff.Q.value = 2; qg.gain.value = 0.085; q.connect(ff); ff.connect(qg); qg.connect(mus.g); q.start(); mus.pads.push(ff); }
   for (const k in slots.sfx) sample(slots.sfx[k]).then(() => { if (k.startsWith('loop-') && loops[k.slice(5)] && slots.sfx[k].buf) swapLoop(k.slice(5), slots.sfx[k].buf); });
 }
-// Ganti derau sintetis sebuah loop dengan rekaman
-function swapLoop(n, b) { const s = ac.createBufferSource(); s.buffer = b; s.loop = true; s.connect(loops[n].g); s.start(); loops[n].f.disconnect(); }
+// Ganti derau sintetis sebuah loop dengan rekaman. Buatan tools/sfx.mjs berputar persis 14 detik, dengan lebihan 0,25 detik di kedua ujung
+const LOOPVOL = { rain: 3.2, rainlow: 1.2, wind: 0.9, sea: 1.8, engine: 1.1 };
+function swapLoop(n, b) { const s = ac.createBufferSource(), v = ac.createGain(); v.gain.value = LOOPVOL[n] ?? 1; v.connect(loops[n].g); s.buffer = b; s.loop = true; const from = Math.abs(b.duration - 14.5) < 0.12 ? 0.2 : 0; if (from) { s.loopStart = from; s.loopEnd = from + 14; } s.connect(v); s.start(0, from); loops[n].f.disconnect(); }
 function loop(n, b, type, fr, q, v) { const s = ac.createBufferSource(); s.buffer = b; s.loop = true; const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = fr; f.Q.value = q; const g = ac.createGain(); g.gain.value = v; s.connect(f); f.connect(g); g.connect(master); s.start(0, Math.random() * 2); loops[n] = { g, f }; }
 export function setLoop(n, v, t = 0.5) { if (ac && loops[n]) loops[n].g.gain.setTargetAtTime(v, ac.currentTime, t); }
 export function setMusic(v) { if (audioState.film) v = 0; if (mus) { mus.level = v; mus.g.gain.setTargetAtTime(v, ac.currentTime, 1.4); } }
@@ -95,9 +100,21 @@ export const SFX = {
   rifles() { const o = out('rifles', null, 0, 0, 0.7, 1, 0.5); if (!o) return; for (let k = 0; k < 26; k++) { const t = rand(0, 1) * rand(0.3, 1.5); noise(o, 0.05, 'bandpass', rand(1400, 3600), rand(900, 1600), 3, rand(0.15, 0.5), 0.002, t); if (k % 3 === 0) tone(o, 0.08, 'triangle', rand(500, 1100), rand(400, 700), 0.12, 0.002, t); } },
   win() { const o = out('win', null, 0, 0, 0.6); if (o) [146.8, 220, 293.7, 440].forEach((f, k) => { tone(o, 7, 'sawtooth', f, f, 0.09, 1.2 + k * 0.4, k * 0.35); tone(o, 7, 'triangle', f, f, 0.2, 1 + k * 0.4, k * 0.35); }); },
 };
-// Rekaman di audio/sfx/ dipakai lebih dulu; tanpa rekaman, suara sintetisnya yang berbunyi. win digantikan musik selama film
-const PLACED = { laser: [0.8, 45], impact: [0.9, 22], ricochet: [0.85, 26], boom: [1.2, 60], shieldHit: [0.6, 20], shieldBreak: [0.6, 20], charge: [1, 160], drag: [0.7, 16], thud: [1, 18], rifle: [0.6, 26], eject: [1.2, 55] };
-for (const k of Object.keys(SFX)) { const synth = SFX[k]; SFX[k] = (...a) => { if (k === 'win' && audioState.film) return; const s = slots.sfx[k]; if (!s || !s.buf) return synth(...a); const p = PLACED[k], o = p ? out(k, a[0], a[1], a[2], p[0], p[1], 0.05) : out(k, null, 0, 0, 0.8, 1, 0.05); if (!o) return; const n = ac.createBufferSource(); n.buffer = s.buf; n.playbackRate.value = p ? rand(0.94, 1.06) : 1; n.connect(o.n); n.start(o.t); }; }
+// Rekaman di audio/sfx/ dipakai lebih dulu; tanpa rekaman, suara sintetisnya yang berbunyi. win digantikan musik selama film.
+// Volume tiap rekaman (puncaknya sudah disamakan oleh tools/sfx.mjs) diukur supaya sekeras suara sintetis yang digantikannya. PLACED: [volume, jarak acuan] untuk bunyi yang punya tempat
+const PLACED = { laser: [0.32, 45], impact: [0.9, 22], ricochet: [0.85, 26], boom: [3, 60], shieldHit: [0.38, 20], shieldBreak: [0.38, 20], charge: [0.63, 160], drag: [0.28, 16], thud: [1.8, 18], rifle: [0.34, 26], eject: [2.3, 55] };
+const FLAT = { horn: 0.5, mega: 0.9, rocket: 1.3, incoming: 0.4, rumble: 0.5, powerDown: 0.9, ramp: 0.36, clamp: 1.3, trigger: 0.57, rifles: 0.32, step: 0.064, heart: 0.8, ring: 0.45, hurt: 0.9, inject: 0.2, beep: 0.08, scan: 0.28, radio: 0.28, alarm: 0.11, thunder: 0.36 };
+// Ukuran ledakan, lari atau jalan, dan pemilik shield mengubah volumenya; bunyi yang harus pas waktunya disesuaikan kecepatannya
+const SIZE = { boom: (a) => Math.min(3, a[3] ?? 1), impact: (a) => a[3] ?? 1, thunder: (a) => a[0] ?? 1, horn: (a) => a[0] ?? 1, step: (a) => a[0] ? 1 : 0.6, shieldHit: (a) => a[0] === null ? 1.5 : 1, shieldBreak: (a) => a[0] === null ? 1.5 : 1 };
+const RATE = { charge: (a, d) => d / (a[3] || d), incoming: (a, d) => d / (a[0] || d), beep: (a) => a[0] ? 1.2 : 0.85, rifle: (a) => rand(0.94, 1.06) * (a[3] ? 0.85 : 1), step: () => rand(0.88, 1.12) };
+for (const k of Object.keys(SFX)) {
+  const synth = SFX[k], p = PLACED[k]; SFX[k] = (...a) => {
+    if (k === 'win' && audioState.film) return; const s = slots.sfx[k]; if (!s || !s.buf) return synth(...a);
+    const v = (p ? p[0] : FLAT[k] ?? 0.5) * (SIZE[k] ? SIZE[k](a) : 1), key = k + (a[0] === null ? '-me' : k === 'rifle' && a[3] ? '-foe' : ''), gap = k === 'step' ? 0.12 : 0.05, o = p ? out(key, a[0], a[1], a[2], v, p[1], gap) : out(key, null, 0, 0, v, 1, gap); if (!o) return;
+    const n = ac.createBufferSource(), d = s.buf.duration; n.buffer = s.buf; n.playbackRate.value = clamp(RATE[k] ? RATE[k](a, d) : p ? rand(0.94, 1.06) : 1, 0.55, 1.6);
+    if (k === 'rumble' && a[0] < d - 1) { const g = ac.createGain(); g.gain.setTargetAtTime(0, o.t + a[0] * 0.7, a[0] * 0.12); n.connect(g); g.connect(o.n); } else n.connect(o.n); n.start(o.t);
+  };
+}
 export function updateAudio(dt) {
   if (!mus || ac.state !== 'running' || mus.level < 0.02) return; const t = ac.currentTime; if (mus.next < t) mus.next = t + 0.05;
   while (mus.next < t + 0.25) {

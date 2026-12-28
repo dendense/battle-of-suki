@@ -32,24 +32,30 @@ const after = (sec, fn) => timers.push([film.T + sec, fn]);
 const NAME = { VO: '', SGT: null }, REMOTE = new Set(['VO', 'KING', 'FUAD', 'PILOT', 'G9']);
 let Q = [], cur = null, gap = 0, done = new Set(), last = null;
 export const talking = () => !!cur || Q.length > 0 || gap > 0;
-export function hushTalk() { Q = []; cur = null; gap = 0; film.speaker = null; HUD.line('', ''); stopVoice(); }
-export function say(line, now) { const [who, text, o = {}] = line; if (now || o.loud) { Q = []; if (cur) { cur = null; stopVoice(); } gap = 0; } Q.push({ who, text, o }); }
+export function hushTalk() { Q = []; cur = null; gap = 0; film.speaker = null; HUD.line('', ''); stopVoice(); duck(0); }
+// Teriakan memotong kalimat yang hanya berupa teks, tetapi menunggu rekaman yang sedang diputar
+export function say(line, now) { const [who, text, o = {}] = line; if (now || (o.loud && !cur?.rec)) { Q = []; if (cur) { cur = null; stopVoice(); } gap = 0; } Q.push({ who, text, o }); }
 // Satu percakapan dari BEATS, sekali per film
-export function beat(key) { const L = BEATS[key]; if (!L || done.has(key)) return false; done.add(key); mark(key); if (L[0][2] && L[0][2].loud) hushTalk(); for (const l of L) Q.push({ who: l[0], text: l[1], o: l[2] || {} }); return true; }
+export function beat(key) { const L = BEATS[key]; if (!L || done.has(key)) return false; done.add(key); mark(key); if (L[0][2] && L[0][2].loud) { if (cur?.rec && cur.who === 'VO') Q = []; else hushTalk(); } for (const l of L) Q.push({ who: l[0], text: l[1], o: l[2] || {} }); return true; }
 // Lama tampil tanpa rekaman: kira-kira secepat orang bicara, dan cukup untuk dibaca
 const reading = (t) => Math.max(1.3, 0.75 + t.length * 0.062);
 function updateTalk(rdt) {
   if (cur) { if ((cur.t -= rdt) > 0) return; gap = cur.o.pause ?? 0.25; last = cur.who; cur = null; film.speaker = null; HUD.line('', ''); duck(0); return; }
   if (gap > 0) { gap = Math.max(0, gap - rdt); if (gap > 0) return; } if (!Q.length) return;
-  cur = Q.shift(); const text = cur.text.replace('{SGT}', sergeant()), key = voiceKey(cur.who, cur.text), sec = speak(cur.who, key, cur.o.take, cur.o.radio); cur.t = cur.dur = sec ? sec + 0.12 : reading(text); film.speaker = cur.who;
+  cur = Q.shift(); const text = cur.text.replace('{SGT}', sergeant()), key = voiceKey(cur.who, cur.text), sec = speak(cur.who, key, cur.o.take, cur.o.radio); cur.rec = sec > 0; cur.t = cur.dur = sec ? sec + 0.12 : reading(text); film.speaker = cur.who;
   HUD.line(cur.who === 'SGT' ? sgt() : NAME[cur.who] ?? WHO[cur.who] ?? '', text, (cur.o.loud ? 'loud' : '') + (cur.who === 'VO' ? ' vo' : '')); duck(sec ? 1 : 0.45); if (!sec && (cur.o.radio || REMOTE.has(cur.who)) && cur.who !== 'VO') SFX.radio();
   if (G.mode === 'play') onLine(cur.who, cur);
 }
 function slug(k, sec = 4) { const s = SLUGS[k]; if (!s) return; HUD.card(s[0], s[1]); after(sec, () => HUD.card()); }
 
 /* ---------- Mulai dan berhenti ---------- */
+// Kunci semua rekaman menurut urutan cerita, supaya yang dimuat lebih dulu adalah yang diucapkan lebih dulu
+function tale() {
+  const out = [], T = (...ks) => { for (const k of ks) for (const l of TIMED[k]) out.push(l[2]); }, next = { rock: ['orbital'], retreat0: ['fall0'], retreat1: ['fall1'] }; T('sunder', 'prolog', 'orbit', 'intro');
+  for (const k in BEATS) { const L = BEATS[k]; out.push(...(Array.isArray(L[0][0]) ? L.flat() : L)); if (next[k]) T(...next[k]); } T('fall2', 'storm', 'end'); return out.map(([who, text, o = {}]) => [voiceKey(who, text), o.take]);
+}
 export function openFilm() {
-  U.uSoft.value = 1; Object.assign(film, { on: true, staged: false, T: 0, scene: '', log: [], pose: null }); A.rail = rails(); G.god = true; HUD.film = audioState.film = true; HUD.clearSay(); timers = []; done = new Set(); hushTalk(); HUD.card(); preloadVoices(); document.body.classList.add('film'); $('credits').innerHTML = ''; title('');
+  U.uSoft.value = 1; Object.assign(film, { on: true, staged: false, T: 0, scene: '', log: [], pose: null }); A.rail = rails(); G.god = true; HUD.film = audioState.film = true; HUD.clearSay(); timers = []; done = new Set(); hushTalk(); HUD.card(); preloadVoices(tale()); document.body.classList.add('film'); $('credits').innerHTML = ''; title('');
   hero = mkSoldier({ type: 2, seed: 0.41, who: 'SGT' }); capt = mkSoldier({ seed: 0.18, who: 'CAPT' }); cpl = mkSoldier({ seed: 0.63, who: 'CPL' }); med = mkSoldier({ type: 3, seed: 0.62, who: 'MED' }); film.cast = [hero, capt, cpl, med]; for (const s of film.cast) s.hidden = true; for (const b of W.banners) b.visible = true; act = { ph: '' }; cam = null;
 }
 export function closeFilm() { if (!film.on) return; film.on = false; A.rail = null; U.uSoft.value = 0; film.pose = null; G.god = HUD.film = audioState.film = false; film.cast = []; timers = []; hushTalk(); stopScore(); HUD.card(); HUD.bars(false); title(''); $('credits').innerHTML = ''; document.body.classList.remove('film', 'awake'); for (const b of W.banners) b.visible = true; G.slow = 1; }

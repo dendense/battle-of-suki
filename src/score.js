@@ -59,7 +59,8 @@ export function updateScore() {
 /* ---------- Suara dialog ---------- */
 const RADIO = new Set(['KING', 'FUAD', 'PILOT', 'G9']);
 export const voiceSlot = (key, take) => (take && slots.voice[`${key}-${take}`]) || slots.voice[key] || null;
-export function preloadVoices() { if (bus()) for (const k in slots.voice) sample(slots.voice[k]); }
+// Dimuat menurut urutan cerita, enam sekaligus, supaya kalimat pertama sudah siap lebih dulu
+export function preloadVoices(order = []) { if (!bus()) return; const q = [...new Set([...order.flatMap(([k, take]) => take ? [`${k}-${take}`, k] : [k]), ...Object.keys(slots.voice)])].filter((k) => slots.voice[k]), next = () => { const k = q.shift(); if (k) sample(slots.voice[k]).then(next); }; for (let n = 0; n < 6; n++) next(); }
 // Mulai satu rekaman. Mengembalikan lamanya dalam detik, atau 0 kalau rekaman belum ada
 export function speak(who, key, take, radio) {
   const B = bus(), s = voiceSlot(key, take); if (!B || !s || !s.buf) return 0; stopVoice(); const { ac } = B, n = ac.createBufferSource(), g = ac.createGain(); n.buffer = s.buf; let out = n; g.gain.value = who === 'VO' ? 1.25 : 1.1;
@@ -67,5 +68,5 @@ export function speak(who, key, take, radio) {
   out.connect(g); g.connect(B.vox); n.start(); score.voice = n; return s.buf.duration;
 }
 export function stopVoice() { if (score.voice) { try { score.voice.stop(); } catch { /* sudah selesai */ } score.voice = null; } }
-// Musik mengecil selama ada yang bicara
-export function duck(v) { const B = bus(); if (B) B.tune.gain.setTargetAtTime(0.9 * (1 - 0.45 * clamp(v)), B.ac.currentTime, 0.25); }
+// Musik dan efek mengecil selama ada yang bicara, supaya kata-katanya tidak tertutup tembakan
+export function duck(v) { const B = bus(); if (!B) return; const t = B.ac.currentTime; B.tune.gain.setTargetAtTime(0.9 * (1 - 0.45 * clamp(v)), t, 0.25); B.master.gain.setTargetAtTime(0.8 * (1 - 0.6 * clamp(v)), t, v ? 0.12 : 0.4); }

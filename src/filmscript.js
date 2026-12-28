@@ -363,6 +363,7 @@ export const CREDITS = [
   ['First drop', 'Corporal Ryan'],
   ['Garuda Six', 'Major Elang Prahara'],
   ['Garuda Nine', 'Lieutenant Jatayu'],
+  ['Sound effects', 'elevenlabs.io'],
   ['', 'In memory of Private Hendra Alas Daun, who did not let go', 2],
   ['', 'For the {LOST} who did not leave the beach', 2],
   ['', 'A Denslab Production', 1],
