@@ -11,7 +11,7 @@ import { buildCombat, updateCombat, resetCombat, startMega, hooks, bolts, mega }
 import { army, squads, player, A, resetArmy, updateArmy, aliveCount, blastArmy } from './army.js';
 import { buildPlayer, updatePlayer, placePlayer, revive, keys, mouse, P, showGun, toggleShield, scan } from './player.js';
 import { initAudio, SFX, setMusic, updateAudio, toggleMute, suspendAudio, findSlots } from './audio.js';
-import { buildPost, resize, render, governor, PX } from './post.js';
+import { buildPost, resize, render, governor, setLite, PX } from './post.js';
 import { Seq, introShots, finishIntro, meetShots, collapseShots, endShots, cabin, aim, weather, FALL3 } from './cine.js';
 import { storm, stormShots, updateStorm, endStorm } from './storm.js';
 import { defier, resetDefy, updateDefy } from './defy.js';
@@ -21,9 +21,12 @@ import { updateCloak } from './cloak.js';
 import { resetDrama, updateDrama, calm, runBeats, scriptedHit, nearMiss, shock, lineArrive, lineGo } from './drama.js';
 import { knockDown, updateDown, endDown } from './down.js';
 import { waves, resetWaves, updateWaves, sendShip } from './waves.js';
+import { buildMaps } from './maps.js';
+import { buildSky3 } from './sky.js';
+import { buildMirror, MIR } from './mirror.js';
 import { VIEW, mobile, layout, goFull, filmScreen } from './screen.js';
 import { film, openFilm, closeFilm, openingShots, filmBegin, filmStage, filmMeet, filmEvent, filmOrbital, filmFall, filmStorm, talking, endingShots, filmDown, filmDrive, filmFrame, filmTick, filmNext, filmEye, filmState } from './director.js';
-import { pauseScore } from './score.js';
+import { pauseScore, battle, endBattle } from './score.js';
 
 const $ = (id) => document.getElementById(id), V = new THREE.Vector3(), V2 = new THREE.Vector3();
 let sr, moon, tLight, seq = null, stage = null, last = 0, paused = false, crash = null, envs;
@@ -32,12 +35,11 @@ let sr, moon, tLight, seq = null, stage = null, last = 0, paused = false, crash 
 function init() {
   const r = G.renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance' }); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.info.autoReset = false;
   const s = G.scene = new THREE.Scene(); s.fog = new THREE.FogExp2(0x000000, 0.01); G.camera = new THREE.PerspectiveCamera(74, VIEW.w / VIEW.h, 0.06, 1400);
-  // Pantulan lingkungan untuk logam basah
-  const e = new THREE.Scene(), em = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { uRed: { value: 0 } }, vertexShader: 'varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform float uRed; varying vec3 d; void main(){ vec3 n=normalize(d); vec3 c=mix(vec3(.02,.026,.034),vec3(.075,.105,.14),smoothstep(-.1,.9,n.y)); c+=vec3(.34,.46,.60)*pow(max(0.,dot(n,normalize(vec3(-.35,.5,-.8)))),7.); c+=uRed*vec3(.42,.03,.012)*smoothstep(.45,.0,abs(n.y-.1))*pow(max(0.,-n.z),2.); gl_FragColor=vec4(c,1.); }' })); e.add(em); const pm = new THREE.PMREMGenerator(r); // Pantulan genangan: dingin selama turret belum muncul, merah setelahnya
-  envs = [0, 1].map((k) => { em.material.uniforms.uRed.value = k; return pm.fromScene(e, 0.03).texture; }); s.environment = envs[0]; s.environmentIntensity = 0.8;
-  s.add(new THREE.HemisphereLight(0x6f8dab, 0x14181c, 0.34)); moon = new THREE.DirectionalLight(0xa8c4e6, 1.7); moon.castShadow = true; const c = moon.shadow.camera; c.left = c.bottom = -42; c.right = c.top = 42; c.near = 10; c.far = 260; moon.shadow.mapSize.setScalar(mobile ? 1024 : 1536); moon.shadow.bias = -0.00012; moon.shadow.normalBias = 0.03; s.add(moon, moon.target);
+  // Peta material dan langit HDRI dipanggang sekali di sini. Pantulan lingkungan: dingin selama turret belum muncul, merah setelahnya, dan bulan terang di atas awan
+  buildMaps(r); envs = buildSky3(r); s.environment = envs[0]; s.environmentIntensity = 0.8;
+  s.add(new THREE.HemisphereLight(0x6f8dab, 0x14181c, 0.34)); moon = new THREE.DirectionalLight(0xa8c4e6, 1.7); moon.castShadow = true; const c = moon.shadow.camera; c.left = c.bottom = -42; c.right = c.top = 42; c.near = 10; c.far = 260; moon.shadow.mapSize.setScalar(mobile ? 1024 : 1536); moon.shadow.bias = -0.00012; moon.shadow.normalBias = 0.03; s.add(moon, moon.target); G.moon = moon;
   tLight = new THREE.PointLight(0xff2410, 0, 130, 1.5); s.add(tLight); cabin.light = new THREE.PointLight(0xff2a14, 0, 11, 1.5); s.add(cabin.light);
-  buildWorld(s); buildFX(s); buildTurrets(s); buildShips(s); buildCombat(s); buildOrbital(s); wreckCol = addCollider(CX, CZ, 1, groundY(CX, CZ) + 3.4, 'ship', { hx: 3.2, hz: 7.4, yaw: -0.42 }); wreckCol.on = false; sr = new SoldierRenderer(s); buildPlayer(s); buildPost(VIEW.w, VIEW.h); resize(); resetArmy(); menu();
+  buildWorld(s); buildFX(s); buildTurrets(s); buildShips(s); buildCombat(s); buildOrbital(s); wreckCol = addCollider(CX, CZ, 1, groundY(CX, CZ) + 3.4, 'ship', { hx: 3.2, hz: 7.4, yaw: -0.42 }); wreckCol.on = false; sr = new SoldierRenderer(s); MIR.skip = [sr.lo.mesh, sr.shields.mesh]; buildPlayer(s); buildMirror(); buildPost(VIEW.w, VIEW.h); resize(); resetArmy(); menu();
 }
 
 /* ---------- Kait tempur ---------- */
@@ -74,7 +76,7 @@ hooks.megaPath = () => { const q = squads[cur()]; for (let k = 0; k < 14; k++) {
 /* ---------- Alur misi ---------- */
 const S = { t0: 0, downs: 0 }; const live = () => G.mode === 'play' || G.mode === 'down';
 export function menu() {
-  closeFilm(); filmScreen(false); resize();
+  closeFilm(); endBattle(); filmScreen(false); resize();
   G.highMoon = false;
   G.mode = 'menu'; G.hush = false; stage = null; seq = null; weather('beach'); W.power.value = 1; resetOrbital(); resetFX(); resetCombat(); clearGlows(); resetArmy(); resetWaves(); resetDefy(); endStorm(); W.setBreach(false); W.rain.value = 0.24; fogT = 0;
   // Layar awal: hanya benteng yang gelap dan benderanya, tanpa turret dan tanpa pasukan. Kabut dingin membatasi pandangan
@@ -85,23 +87,23 @@ export function menu() {
 let fogT = 0; function coldFog(dt) { if ((fogT -= dt) > 0) return; fogT = 0.42; const z = -296 - FAR + rand(12, 74), x = rand(-120, 90); FX.alpha.add(x, groundY(x, z) + rand(1.5, 9), z, rand(2.4, 4.6), rand(-0.05, 0.18), rand(-0.3, 0.3), rand(14, 22), 0.30, 0.34, 0.39, rand(0.10, 0.2), rand(8, 13), rand(15, 24), 0, 0.001, 0, 0); }
 function start(skipIntro, movie) {
   if (mobile && !movie) return; // di ponsel hanya mode Director
-  closeFilm(); filmScreen(!!movie); resize(); setPlayerName($('nm').value); $('nm').blur(); HUD.set('me', sgt()); initAudio(); document.body.classList.remove('menu', 'over'); if (!movie) lockPointer(); resetOrbital(); resetFX(); resetCombat(); clearGlows(); resetArmy(); resetWaves(); resetDefy(); resetDrama(); endStorm(); W.setBreach(false); turrets.forEach((t) => { t.reset(); t.fire = false; }); ships.forEach((s) => s.reset()); wreck.g.visible = false; wreck.st = 'off'; wreckCol.on = false; crash = null; HUD.clearSay(); HUD.card(); U.uFogCol.value.setRGB(0.019, 0.034, 0.046); P.scanT = 9; revive(); S.downs = 0; P.hitT = 0; G.hush = false; HUD.progress(null); HUD.clearToast(); endDown(true); G.massacre = G.highMoon = false;
+  closeFilm(); filmScreen(!!movie); resize(); setPlayerName($('nm').value); $('nm').blur(); HUD.set('me', sgt()); initAudio(); endBattle(); document.body.classList.remove('menu', 'over'); if (!movie) lockPointer(); resetOrbital(); resetFX(); resetCombat(); clearGlows(); resetArmy(); resetWaves(); resetDefy(); resetDrama(); endStorm(); W.setBreach(false); turrets.forEach((t) => { t.reset(); t.fire = false; }); ships.forEach((s) => s.reset()); wreck.g.visible = false; wreck.st = 'off'; wreckCol.on = false; crash = null; HUD.clearSay(); HUD.card(); U.uFogCol.value.setRGB(0.019, 0.034, 0.046); P.scanT = 9; revive(); S.downs = 0; P.hitT = 0; G.hush = false; HUD.progress(null); HUD.clearToast(); endDown(true); G.massacre = G.highMoon = false;
   W.rocks.forEach((r) => (r.use = 0)); HUD.show(false); HUD.bars(true); if (movie) { openFilm(); wake(); seq = new Seq(openingShots(), beginPlay); } else if (skipIntro) { G.mode = 'cine'; beginPlay(true); } else { HUD.skip(true); seq = new Seq(introShots(), beginPlay); }
 }
 function beginPlay(skipped) {
   seq = null; finishIntro(); if (skipped) { placePlayer(-11.5, 180, 0.12); } else { placePlayer(-11.5, 178, 0.16); P.pitch = 0.05; }
-  HUD.skip(false); HUD.bars(false); HUD.show(true); showGun(true); G.mode = 'play'; G.grace = 5; markCd = 30; A.free = false; A.budget = 6; A.floor = 110; S.t0 = G.time; squads.forEach((q) => { q.ev = squadEvent; q.busy = () => film.on ? talking() : HUD.busy(); }); mega.cd = 22; if (film.on) filmBegin({ stage: () => stage, scan, alive: aliveCount, order: () => { const q = squads[stage.i]; return mayOrder(q) && q.order(); }, found: () => { stage.scanned = turrets[stage.i].found = true; } }); setStage(0); player.hp = 100; player.alive = true;
+  HUD.skip(false); HUD.bars(false); HUD.show(true); showGun(true); G.mode = 'play'; G.grace = 5; markCd = 30; A.free = false; A.budget = 6; A.floor = 110; S.t0 = G.time; squads.forEach((q) => { q.ev = squadEvent; q.busy = () => film.on ? talking() : HUD.busy(); }); mega.cd = 22; if (film.on) filmBegin({ stage: () => stage, scan, alive: aliveCount, order: () => { const q = squads[stage.i]; return mayOrder(q) && q.order(); }, found: () => { stage.scanned = turrets[stage.i].found = true; } }); setStage(0); battle('M06'); player.hp = 100; player.alive = true;
 }
 function setStage(i) {
   stage = { i, met: false, scanned: i > 0, t: 0, ducks: 0, swaps: 0, ups: 0, slips: 0, scanAt: i ? 0 : 4 }; turrets[i].found = i > 0; const q = squads[i]; if (i) for (const m of [...squads[i - 1].m, ...squads[i - 1].extra.map((e) => e.s)]) m.hidden = true; q.spawn(); // orang yang sama, dengan koper berikutnya
-  if (film.on) filmStage(i);
+  if (film.on) filmStage(i); else if (i) battle('M09', 4);
   A.floor = [110, 100, 90][i]; if (i > 0) A.front = Math.min(A.front, q.route[0][1] + 20);
   HUD.objective(i === 0 ? 'Cross the beach' : `Reach ${q.name}`, i === 0 ? 'Keep running toward the red lights' : `They carry the next bomb, for ${turrets[i].name}`); if (i > 0) HUD.say(WHO.FUAD, ['', 'AMBATROUS has dropped a second case. HAMMER already has it. Next is FAFNIR, on the right flank.', 'The last case is with HAMMER. Only NIDHÖGG is left, right at the gate.'][i], 4.4);
 }
 // Serangan orbital gagal di tengah lari pembuka, lalu tujuan berubah ke regu pembawa bom
 function orbital() {
   stage.orb = true; const t = turrets[0]; HUD.clearSay(); HUD.clearToast(); G.mode = 'cine'; HUD.show(false); HUD.skip(true);
-  seq = new Seq(film.on ? filmOrbital(orbitalShots(t)) : orbitalShots(t), () => { seq = null; endOrbital(); HUD.bars(false); HUD.skip(false); HUD.show(true); showGun(true); G.mode = 'play'; G.grace = 4; calm(12); setMusic(0.5); HUD.objective('Find HAMMER', 'Only their bomb can get under the shield'); });
+  seq = new Seq(film.on ? filmOrbital(orbitalShots(t)) : orbitalShots(t), () => { seq = null; endOrbital(); HUD.bars(false); HUD.skip(false); HUD.show(true); showGun(true); G.mode = 'play'; G.grace = 4; calm(12); setMusic(0.5); battle('M09', 3); HUD.objective('Find HAMMER', 'Only their bomb can get under the shield'); });
 }
 function meet() {
   stage.met = true; const q = squads[stage.i]; HUD.clearSay(); if (film.on) { filmMeet(stage.i); escort(); } else if (stage.i === 0) { G.mode = 'cine'; HUD.show(false); HUD.skip(true); seq = new Seq(meetShots(q), () => { seq = null; HUD.bars(false); HUD.skip(false); HUD.show(true); showGun(true); G.mode = 'play'; escort(); }); } else { if (stage.i === 1) HUD.say(WHO.RUSDI, `One down, ${sergeant()}. Let us do it again.`, 3); else HUD.say(WHO.AMBA, 'Last case. Let us make it count.', 3); escort(); }
@@ -111,7 +113,7 @@ G.onScan = () => { if (stage && stage.met && !stage.scanned && squads[stage.i].n
 const voice = (q) => { const L = q.who.filter((k, i) => q.m[i].alive && !q.m[i].off && i !== q.out); return WHO[L[(stage.talk = (stage.talk || 0) + 1) % L.length] || 'GATOT']; };
 function squadEvent(ev, q, m) {
   if (!stage || q.i !== stage.i) return; const t = turrets[q.i]; if (film.on) filmEvent(ev, q, m);
-  if (ev === 'order') { HUD.say(voice(q), lineGo(), 1.8, 'loud'); if (stage.i === 0 && q.node === 1 && !stage.crash) { stage.crash = true; setTimeout(startCrash, 1500); } if (stage.i === 0 && q.node === 2 && !S.downs) stage.hitIn = 3.2; if (q.st === 'toplant') { setMusic(0.8); strike(1); if (q.i < 2) stage.beamIn = 2.4; else mega.cd = 60; stage.beamTry = film.on ? 40 : 14; stage.swaps = 0; HUD.objective('The last run', `Stay low beside ${q.name}. Shield the case all the way to its feet`); HUD.say(WHO.CAPT, 'SHIELD WALL! Stay low, stay in front of the case! Rotate when you run dry!', 3.4, 'loud'); } }
+  if (ev === 'order') { HUD.say(voice(q), lineGo(), 1.8, 'loud'); if (stage.i === 0 && q.node === 1 && !stage.crash) { stage.crash = true; setTimeout(startCrash, 1500); } if (stage.i === 0 && q.node === 2 && !S.downs) stage.hitIn = 3.2; if (q.st === 'toplant') { setMusic(0.8); battle(q.i < 2 ? 'M11' : 'M16', 1); strike(1); if (q.i < 2) stage.beamIn = 2.4; else mega.cd = 60; stage.beamTry = film.on ? 40 : 14; stage.swaps = 0; HUD.objective('The last run', `Stay low beside ${q.name}. Shield the case all the way to its feet`); HUD.say(WHO.CAPT, 'SHIELD WALL! Stay low, stay in front of the case! Rotate when you run dry!', 3.4, 'loud'); } }
   if (ev === 'arrive') { const last = q.node === q.route.length - 1; HUD.say(...lineArrive(q), 3); if (q.i === 2 && q.node === 1) { HUD.say(WHO.HENDRA, 'I can carry. Private Hendra Alas Daun. I was in your shield wall at WOTAN.', 3.8); HUD.say(WHO.GATOT, 'Then take his side. You are HAMMER now.', 2.4); } if (!stage.scanned && q.node >= stage.scanAt) { HUD.objective('Find the weak point', 'Press Q to scan the tower through the fog'); HUD.say(WHO.CAPT, `Missiles did nothing to it. There has to be a way in. Scan it, ${sergeant()}!`, 3); } else if (last) HUD.objSub('No more rocks after this one. Let your shield charge, then press F'); }
   if (ev === 'duck' && G.time > (stage.duckSay || 0)) { stage.duckSay = G.time + 20; HUD.say(voice(q), stage.ducks++ % 2 ? 'Incoming! On your knees!' : 'DOWN! Shields! Stay low!', 1.7, 'loud'); }
   if (ev === 'rotate' && q.st === 'toplant' && stage.swaps++ < 3) HUD.say(WHO.CAPT, ['Front row is dry! SWITCH!', 'Next row, up front! Keep moving!', 'SWITCH! Almost there!'][stage.swaps - 1], 1.6, 'loud');
@@ -121,20 +123,20 @@ function squadEvent(ev, q, m) {
   if (ev === 'shot') { HUD.clearSay(); HUD.say(WHO.RUSDI, 'My other hand! I cannot close it! I cannot hold her!', 2.4, 'loud'); HUD.say(WHO.CAPT, 'Rusdi is hit! Three of you, get that case to the rock!', 2.4, 'loud'); }
   if (ev === 'swap') { HUD.say(WHO.RUSDI, 'Hendra. Do not let them drop her.', 2.2); HUD.say(WHO.HENDRA, 'I will not let go.', 1.9); }
   if (ev === 'beam') { HUD.clearSay(); HUD.say(WHO.CAPT, 'BEAM! BEHIND US! RUN!', 1.6, 'loud'); }
-  if (ev === 'thrown') { shock(); HUD.clearSay(); HUD.objective('Two of them are left', 'Stay in front of Gatot and Hendra. Shield the case'); HUD.say(WHO.GATOT, 'AIMAR! AMBA!', 1.5, 'loud'); HUD.say(WHO.AMBA, 'Alive! We are alive! Do not stop!', 2, 'loud'); HUD.say(WHO.HENDRA, 'We cannot lift it, so we drag it. PULL!', 2.2, 'loud'); }
+  if (ev === 'thrown') { shock(); battle('M21', 1.5); HUD.clearSay(); HUD.objective('Two of them are left', 'Stay in front of Gatot and Hendra. Shield the case'); HUD.say(WHO.GATOT, 'AIMAR! AMBA!', 1.5, 'loud'); HUD.say(WHO.AMBA, 'Alive! We are alive! Do not stop!', 2, 'loud'); HUD.say(WHO.HENDRA, 'We cannot lift it, so we drag it. PULL!', 2.2, 'loud'); }
   if (ev === 'stumble') { HUD.say(WHO.HENDRA, 'Gatot! Up! GET UP!', 1.5, 'loud'); HUD.say(WHO.GATOT, 'I am up. I am up. Pull!', 1.7); }
-  if (ev === 'plant') { HUD.objective(`Stay with ${q.name}`, 'The guns cannot reach you here. They are arming the bomb'); if (q.i < 2) HUD.say(WHO.GATOT, 'We are under its guns! Case is down, arming it now. Stay with us!', 3.2); else { HUD.say(WHO.HENDRA, 'Case is down. Amba, talk to me!', 2); HUD.say(WHO.AMBA, 'Two clips on the left, then the green switch. Then press the trigger and let go. It will latch.', 4.4); } }
-  if (ev === 'jam') { HUD.objective('The trigger is broken', 'It only stays armed while somebody holds it'); HUD.say(WHO.HENDRA, 'It is not latching. I let go and it goes dark.', 2.8); HUD.say(WHO.AMBA, 'Then somebody has to hold it. Until the end.', 2.8); HUD.say(WHO.GATOT, 'Give it to me.', 1.6); HUD.say(WHO.HENDRA, 'What day is it, Gatot?', 2); HUD.say(WHO.GATOT, 'Thursday.', 1.8); HUD.say(WHO.HENDRA, 'Then you are late. Go home.', 2.6); }
-  if (ev === 'retreat') { SFX.alarm(); if (q.i < 2) { HUD.objective('FALL BACK!', 'Get away from the tower before it blows'); HUD.say(WHO.AMBA, 'It is armed! EVERYONE BACK!', 2.4, 'loud'); } else { HUD.objective('FALL BACK!', 'Hendra is holding the trigger. Get as far away as you can'); HUD.say(WHO.CAPT, 'EVERYBODY BACK! FAR BACK! THIS ONE IS BIG!', 2.6, 'loud'); } }
+  if (ev === 'plant') { battle('M12', 1.2); HUD.objective(`Stay with ${q.name}`, 'The guns cannot reach you here. They are arming the bomb'); if (q.i < 2) HUD.say(WHO.GATOT, 'We are under its guns! Case is down, arming it now. Stay with us!', 3.2); else { HUD.say(WHO.HENDRA, 'Case is down. Amba, talk to me!', 2); HUD.say(WHO.AMBA, 'Two clips on the left, then the green switch. Then press the trigger and let go. It will latch.', 4.4); } }
+  if (ev === 'jam') { battle('M19', 2); HUD.objective('The trigger is broken', 'It only stays armed while somebody holds it'); HUD.say(WHO.HENDRA, 'It is not latching. I let go and it goes dark.', 2.8); HUD.say(WHO.AMBA, 'Then somebody has to hold it. Until the end.', 2.8); HUD.say(WHO.GATOT, 'Give it to me.', 1.6); HUD.say(WHO.HENDRA, 'What day is it, Gatot?', 2); HUD.say(WHO.GATOT, 'Thursday.', 1.8); HUD.say(WHO.HENDRA, 'Then you are late. Go home.', 2.6); }
+  if (ev === 'retreat') { SFX.alarm(); if (q.i < 2) { battle('M11', 0.8); HUD.objective('FALL BACK!', 'Get away from the tower before it blows'); HUD.say(WHO.AMBA, 'It is armed! EVERYONE BACK!', 2.4, 'loud'); } else { HUD.objective('FALL BACK!', 'Hendra is holding the trigger. Get as far away as you can'); HUD.say(WHO.CAPT, 'EVERYBODY BACK! FAR BACK! THIS ONE IS BIG!', 2.6, 'loud'); } }
   if (ev === 'count') { if (m === 8) HUD.say(WHO.HENDRA, `Keep running, ${sergeant()}. I will not let go.`, 2.8); if (m === 4) HUD.say(WHO.HENDRA, 'It is so quiet down here.', 2.6); }
   if (ev === 'wiped') HUD.say(WHO.FUAD, 'All of HAMMER is down! Get up. GET UP!', 3, 'loud'); if (ev === 'team') HUD.say(WHO.GATOT, 'On your feet, brothers. Nobody carries this case but us.', 2.6); if (ev === 'replace' && G.time > (stage.upSay || 0)) { stage.upSay = G.time + 9; HUD.say(WHO[q.who[m.k]], ['Still breathing! Give me that handle!', 'I am up! I am up! Keep moving!', 'It takes more than that!'][stage.ups++ % 3], 1.9); }
   if (ev === 'boom') boom(t);
 }
 function boom(t) {
-  endDown(true); G.mode = 'cine'; HUD.show(false); HUD.prompt(''); HUD.progress(null); HUD.clearToast(); const lastOne = t.i === 2; HUD.skip(true);
+  endDown(true); G.mode = 'cine'; HUD.show(false); HUD.prompt(''); HUD.progress(null); HUD.clearToast(); const lastOne = t.i === 2; HUD.skip(true); battle('M13', 0.4);
   const fall = collapseShots(t, lastOne); seq = new Seq(film.on ? filmFall(fall, t.i) : fall, (sk) => { seq = null; G.slow = 1; if (t.alive) { t.collapse(lastOne ? FALL3 : t.x < 0 ? -1.92 : 1.92); } if (sk && t.fall < 9) t.fall = Math.max(t.fall, 6); if (lastOne) { W.setBreach(true); return ending(); } HUD.skip(false); HUD.bars(false); HUD.show(true); showGun(true); G.mode = 'play'; G.grace = 4; setMusic(0.5); revive(); const d = Math.hypot(player.x - t.x, player.z - t.z); if (d < 17) { player.x = t.x + (player.x - t.x) / (d || 1) * 19; player.z = t.z + (player.z - t.z) / (d || 1) * 19; } setStage(t.i + 1); });
 }
-function ending() { const st = { get alive() { return aliveCount(); } }; const time = G.time - S.t0; HUD.skip(false); if (film.on) { G.mode = 'cine'; seq = new Seq([...filmStorm(stormShots(film.cast)), ...endingShots(endShots(st), () => { menu(); HUD.fade(0, '#000', 2); })], (sk) => { seq = null; if (sk) menu(); }); return; } seq = new Seq([...stormShots(), ...endShots(st)], () => { seq = null; endStorm(); over(st.alive, time); }); G.mode = 'cine'; }
+function ending() { const st = { get alive() { return aliveCount(); } }; const time = G.time - S.t0; HUD.skip(false); if (film.on) { G.mode = 'cine'; seq = new Seq([...filmStorm(stormShots(film.cast)), ...endingShots(endShots(st), () => { menu(); HUD.fade(0, '#000', 2); })], (sk) => { seq = null; if (sk) menu(); }); return; } battle('M20', 2); seq = new Seq([...stormShots(), ...endShots(st)], () => { seq = null; endStorm(); over(st.alive, time); }); G.mode = 'cine'; }
 function over(alive, time) { G.mode = 'end'; document.exitPointerLock && document.exitPointerLock(); HUD.show(false); HUD.bars(false); showGun(false); HUD.fade(0.55, '#000', 1); document.body.classList.add('over'); $('ov-h').textContent = 'Suki has fallen'; $('ov-p').textContent = `${sergeant()} brought HAMMER to the foot of all three towers. Private Hendra Alas Daun did not let go.`; $('ov-a').textContent = `${alive} / ${waves.deployed}`; $('ov-t').textContent = `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`; $('ov-k').textContent = Math.max(0, waves.deployed - alive); $('ov-d').textContent = S.downs; setMusic(0); }
 
 G.onAid = (k) => { if (film.on) filmDown(k); };
@@ -177,7 +179,7 @@ function step(rdt) {
   if (seq) seq.update(rdt); else if (G.mode === 'menu') { const t = G.time * 0.045, x = Math.sin(t) * 26 - 6, z = -221 - FAR + Math.cos(t * 0.8) * 5; aim(x, groundY(x, z) + 1.9, z, x * 0.4 - 19, groundY(0, -285 - FAR) + 14.5, -296 - FAR, 72, dt); } else if (G.mode === 'down') updateDown(dt); else if (G.mode === 'play') film.on ? filmDrive(dt) : updatePlayer(dt); else if (G.mode === 'end') { const t = G.time * 0.03; aim(Math.sin(t) * 60, 30, -130 - FAR + Math.cos(t) * 20, 0, 24, -270 - FAR, 55, dt); }
   G.grace = Math.max(0, (G.grace || 0) - dt); if (G.mode === 'play') { updateStage(dt); PX.uPain.value = damp(PX.uPain.value, HUD.pain, 8, dt); PX.uLow.value = damp(PX.uLow.value, player.hp < 45 ? 1 - player.hp / 45 : 0, 4, dt); } else { HUD.markers([]); PX.uLow.value = damp(PX.uLow.value, 0, 3, dt); if (G.mode !== 'down') PX.uPain.value = damp(PX.uPain.value, 0, 3, dt); }
   updateHUD(dt); updateArmy(dt); updateDefy(dt); updateStorm(dt); if (film.on) filmFrame(dt); updateWaves(dt); updateCloak(dt); for (const t of turrets) t.update(dt); updateCombat(dt); updateCrash(dt); updateWorld(dt, (p) => { if (U.uAlt.value < 0.5) SFX.thunder(p); }); updateGlows(dt); updateFX(dt); updateAudio(dt); PX.uWet.value = damp(PX.uWet.value, W.rain.value * (W.rainMin.value > 5 ? 0 : 0.6), 0.8, dt);
-  G.scene.environment = envs[turrets.some((t) => t.up > 0.4) ? 1 : 0]; if (G.mode === 'menu') coldFog(dt);
+  G.siege = turrets.some((t) => t.up > 0.4); G.scene.environment = envs[U.uAlt.value > 0.5 ? 2 : G.siege ? 1 : 0]; if (G.mode === 'menu') coldFog(dt);
   const c = G.camera.position; if ((G.sf = ((G.sf || 0) + 1) % (mobile ? 3 : 2)) === 1) { G.renderer.shadowMap.needsUpdate = true; moon.target.position.set(c.x - Math.sin(G.camera.rotation.y) * 18, c.y - 2, c.z - 18); moon.position.copy(moon.target.position).add(G.highMoon ? V.set(-60, 170, -50) : V.set(-46, 72, -96)); } let b = null, bd = 1e9; for (const t of turrets) if (t.alive && t.up > 0.6) { const d = Math.hypot(t.x - c.x, t.z - c.z); if (d < bd) { bd = d; b = t; } } if (b) { tLight.position.set(b.x + (c.x - b.x) * 0.16, b.baseY + 32, b.z + (c.z - b.z) * 0.16); tLight.intensity = (120 + b.flick * 420) * b.gain.value * lerp(0.12, 1, b.vis.value); } else tLight.intensity = 0; tLight.intensity += U.uFlash.value * 0;
   moon.intensity = 1.7 + U.uFlash.value * 7; sr.draw([army, ...squads.map((q) => q.m), ...squads.map((q) => q.extra.map((e) => e.s)), film.cast, storm.foes]);
 }
@@ -197,6 +199,8 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => (keys[e.code] = false)); addEventListener('blur', () => { for (const k in keys) keys[k] = false; }); addEventListener('resize', () => resize());
 // Nama pemain: disimpan di browser, dipakai di dialog, HUD, dan layar akhir
 $('nm').value = playerName(); $('nm').oninput = (e) => setPlayerName(e.target.value); $('who').onsubmit = (e) => { e.preventDefault(); if (mobile) $('nm').blur(); else start(false); };
+// Pilihan grafis ada di menu dan di layar jeda
+const gfx = [...document.querySelectorAll('[data-gfx]')], showGfx = () => { for (const b of gfx) b.setAttribute('aria-pressed', String((b.dataset.gfx === 'light') === !!G.lite)); }; for (const b of gfx) b.onclick = () => { setLite(b.dataset.gfx === 'light'); showGfx(); }; showGfx();
 // Mode Director: bilah kendali muncul saat mouse bergerak
 let wakeT = 0; function wake() { if (!film.on) return; document.body.classList.add('awake'); clearTimeout(wakeT); wakeT = setTimeout(() => document.body.classList.remove('awake'), 2600); }
 function mute() { const m = toggleMute(); HUD.toast(m ? 'Sound off' : 'Sound on'); $('w-mute').textContent = m ? 'Sound on' : 'Sound off'; }

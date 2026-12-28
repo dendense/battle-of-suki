@@ -1,5 +1,6 @@
 // Keadaan global, uniform bersama, kabut volumetrik analitik, dan patch material.
 import * as THREE from 'three';
+import { MAPS, MAPGLSL, SSS } from './maps.js';
 
 export const NG = 6; // jumlah sumber cahaya yang berpendar di dalam kabut
 
@@ -16,6 +17,10 @@ export const U = {
   uGlowCol: { value: Array.from({ length: NG }, () => new THREE.Vector3()) },
   uScan: { value: new THREE.Vector4(0, 0, -1, 0) },
   uN3: { value: noiseTex() },
+  uSand: MAPS.sand, uRock: MAPS.rock, uMetal: MAPS.metal, uCloth: MAPS.cloth, // peta normal, roughness, dan AO dari maps.js
+  uLite: { value: 0 }, // 1 = grafis Ringan, lihat setLite di post.js
+  uMir: { value: null }, uMirM: { value: new THREE.Matrix4() }, uMirOn: { value: 0 }, // pantulan planar dari mirror.js
+  uMoonD: { value: new THREE.Vector3(-0.358, 0.56, -0.747) }, // arah ke bulan
 };
 // Noise acak 32^3 di tekstur: satu pembacaan menggantikan delapan hash.
 function noiseTex() {
@@ -64,7 +69,7 @@ vec3 fogInscat(vec3 ro, vec3 rd, float t){
 }
 vec3 fogAmb(vec3 rd){
   float hz=smoothstep(.5,-.05,rd.y);
-  return uFogCol*(.55+1.1*hz) + uFlash*vec3(.19,.25,.34)*(.45+.75*hz);
+  return uFogCol*(.44+.92*hz) + uFlash*vec3(.19,.25,.34)*(.45+.75*hz);
 }
 float fogT(vec3 wp){ vec3 d=wp-cameraPosition; float t=length(d); return exp(-fogOD(cameraPosition,d/t,t)); }
 `;
@@ -107,7 +112,12 @@ vec3 bumpN(vec3 N, vec3 P, float h, float s){
 }
 `;
 
-// Tempel uniform bersama + potongan GLSL ke material bawaan three.
+// Pantulan planar: titik pantul diperkirakan sejauh d di sepanjang arah pantul R, jadi genangan yang tingginya sedikit berbeda dari bidang cermin tetap melihat benda jauh di tempat yang benar.
+const MIRROR = /* glsl */`
+uniform sampler2D uMir; uniform mat4 uMirM; uniform float uMirOn;
+vec4 mirror(vec3 P,vec3 R,float d){ vec4 q=uMirM*vec4(P+R*d,1.); vec2 u=clamp(q.xy/max(q.w,1e-3),.002,.998); return vec4(min(texture2D(uMir,u).rgb,vec3(12.)),uMirOn*step(0.,q.w)); }
+`;
+// Tempel uniform bersama + potongan GLSL ke material bawaan three. gAO = AO dari peta material.
 export function fogify(mat, p = {}) {
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, p.uniforms || {});
@@ -117,12 +127,17 @@ export function fogify(mat, p = {}) {
     v = after(v, 'beginnormal_vertex', p.vNormal);
     v = after(v, 'begin_vertex', p.vPos);
     v = after(v, 'color_vertex', p.vColor);
-    f = after(f, 'fog_pars_fragment', BUMP + (p.fPars || ''));
+    f = after(f, 'fog_pars_fragment', BUMP + MAPGLSL + 'float gAO=1.,gSSS=0.; vec3 gSSC=vec3(0.);' + (p.fMirror ? MIRROR : '') + (p.fPars || ''));
+    if (p.sss) f = after(f, 'lights_physical_pars_fragment', SSS);
     f = after(f, 'color_fragment', p.fColor);
     f = after(f, 'roughnessmap_fragment', p.fRough);
     f = after(f, 'metalnessmap_fragment', p.fMetal);
     f = after(f, 'normal_fragment_maps', p.fNormal);
-    f = after(f, 'emissivemap_fragment', p.fEmis);
+    // Relief yang lebih rapat daripada piksel dibuat lebih kasar, supaya kilapnya tidak berkelip
+    f = after(f, 'emissivemap_fragment', '{ vec3 a=dFdx(normal),b=dFdy(normal); roughnessFactor=min(1.,sqrt(roughnessFactor*roughnessFactor+min(.22,(dot(a,a)+dot(b,b))*.4))); }' + (p.fEmis || ''));
+    f = after(f, 'lights_fragment_maps', p.fMirror);
+    // Kilau dibatasi supaya kilat ledakan di genangan tidak meledak menjadi kotak putih di bloom
+    f = after(f, 'aomap_fragment', 'reflectedLight.indirectDiffuse*=gAO; reflectedLight.indirectSpecular*=computeSpecularOcclusion(saturate(dot(normal,geometryViewDir)),gAO,material.roughness); reflectedLight.directDiffuse*=.4+.6*gAO; reflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(6.))*(.25+.75*gAO);');
     s.vertexShader = v; s.fragmentShader = f;
   };
   mat.customProgramCacheKey = () => 'fog:' + (p.key || 'base');
@@ -139,18 +154,18 @@ export function panelMat({ scale = 1, rough = 0.5, metal = 0.55, key = 'panel', 
     vPars: 'attribute float aEmis; varying float vEmis; varying vec3 vObj; varying vec3 vObjN;',
     vPos: 'vEmis=aEmis; vObj=position; vObjN=normal;',
     fPars: /* glsl */`
-      varying float vEmis; varying vec3 vObj; varying vec3 vObjN; uniform float uEmisGain,uPS,uWin;
+      varying float vEmis; varying vec3 vObj; varying vec3 vObjN; uniform float uEmisGain,uPS,uWin; vec4 gT;
       vec2 panelUV(){ vec3 a=abs(vObjN); return a.y>.6?vObj.xz:(a.x>a.z?vObj.zy:vObj.xy); }
       float gLine, gCell, gGrime;`,
     fColor: /* glsl */`
       { vec2 q=panelUV()*uPS; q.x+=floor(q.y)*.37; vec2 c=floor(q), f=fract(q);
         gCell=h12(c); vec2 e=min(f,1.-f); gLine=smoothstep(.0,.035,min(e.x,e.y));
-        gGrime=fbm(vObj*uPS*vec3(.9,.25,.9)+3.);
-        diffuseColor.rgb*=(.72+.5*gCell)*mix(.35,1.,gLine)*(.45+1.05*gGrime); }`,
-    fRough: 'roughnessFactor=clamp(roughnessFactor*(.45+1.1*gGrime)+.12*gCell-.05,.12,1.);',
+        gGrime=fbm(vObj*uPS*vec3(.9,.25,.9)+3.); gT=texture2D(uMetal,panelUV()*uPS*.47+gCell*.5); gAO=gT.a*mix(.45,1.,smoothstep(0.,.07,min(e.x,e.y)));
+        diffuseColor.rgb*=(.72+.5*gCell)*mix(.35,1.,gLine)*(.45+1.05*gGrime)*(.70+.62*gT.b); }`,
+    fRough: 'roughnessFactor=clamp(roughnessFactor*(.40+.75*gGrime+.85*(gT.b-.35))+.12*gCell,.12,1.);',
     fNormal: /* glsl */`
       { float fade=1./(1.+dot(vViewPosition,vViewPosition)*.0004);
-        normal=bumpN(normal,-vViewPosition,gLine*.03/uPS,fade); }`,
+        normal=mapN(bumpN(normal,-vViewPosition,gLine*.03/uPS,fade),-vViewPosition,panelUV()*uPS,nxy(gT)*1.1); }`,
     fEmis: /* glsl */`
       totalEmissiveRadiance+=vColor.rgb*vEmis*uEmisGain;
       if(uWin>0.){ vec2 q=panelUV()*uWin; vec2 c=floor(q),f=fract(q); float r=h12(c+7.);

@@ -4,7 +4,7 @@ import { G, clamp, rand } from './env.js';
 
 let ac, master, verb, noiseB, brownB, vox, tune, outG; const loops = {}, last = {}; let mus = null;
 const F = new THREE.Vector3(), R = new THREE.Vector3();
-export const audioState = { muted: false, muffled: 0, film: false };
+export const audioState = { muted: false, muffled: 0, film: false, score: false };
 // Jalur keluaran untuk film: vox untuk dialog dan tune untuk musik. Keduanya tidak ikut teredam oleh muffle()
 export const bus = () => ac ? { ac, master, verb, vox, tune, noiseB, brownB } : null;
 // Berkas suara buatan sendiri: audio/music/M01.mp3, audio/voice/<kunci>.mp3, audio/sfx/<nama>.mp3
@@ -37,7 +37,9 @@ const LOOPVOL = { rain: 3.2, rainlow: 1.2, wind: 0.9, sea: 1.8, engine: 1.1 };
 function swapLoop(n, b) { const s = ac.createBufferSource(), v = ac.createGain(); v.gain.value = LOOPVOL[n] ?? 1; v.connect(loops[n].g); s.buffer = b; s.loop = true; const from = Math.abs(b.duration - 14.5) < 0.12 ? 0.2 : 0; if (from) { s.loopStart = from; s.loopEnd = from + 14; } s.connect(v); s.start(0, from); loops[n].f.disconnect(); }
 function loop(n, b, type, fr, q, v) { const s = ac.createBufferSource(); s.buffer = b; s.loop = true; const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = fr; f.Q.value = q; const g = ac.createGain(); g.gain.value = v; s.connect(f); f.connect(g); g.connect(master); s.start(0, Math.random() * 2); loops[n] = { g, f }; }
 export function setLoop(n, v, t = 0.5) { if (ac && loops[n]) loops[n].g.gain.setTargetAtTime(v, ac.currentTime, t); }
-export function setMusic(v) { if (audioState.film) v = 0; if (mus) { mus.level = v; mus.g.gain.setTargetAtTime(v, ac.currentTime, 1.4); } }
+// Kekuatan musik saat bermain. Kalau musik rekaman sedang dipakai (score.js), angkanya mengatur rekaman itu dan dengung sintetis diam
+let musV = 0; export function setMusic(v) { if (audioState.film) v = 0; musV = v; if (!mus) return; const s = audioState.score, t = ac.currentTime; mus.level = s ? 0 : v; mus.g.gain.setTargetAtTime(mus.level, t, s ? 0.5 : 1.4); if (s) tune.gain.setTargetAtTime(0.9 * Math.min(1.2, Math.pow(v * 2, 0.6)), t, 0.7); }
+export function scoreMode(on) { if (audioState.score === on) return; audioState.score = on; if (on) setMusic(musV); else if (tune) tune.gain.setTargetAtTime(0.9, ac.currentTime, 0.4); }
 export function muffle(sec) { if (!ac) return; const f = master.lp.frequency, t = ac.currentTime; f.cancelScheduledValues(t); f.setValueAtTime(320, t); f.setValueAtTime(340, t + sec * 0.55); f.exponentialRampToValueAtTime(20000, t + sec); }
 export function toggleMute() { audioState.muted = !audioState.muted; if (outG) outG.gain.setTargetAtTime(audioState.muted ? 0 : 1, ac.currentTime, 0.05); return audioState.muted; }
 export function suspendAudio(s) { if (ac) s ? ac.suspend() : ac.resume(); }

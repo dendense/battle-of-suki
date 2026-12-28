@@ -4,6 +4,8 @@ import { mobile } from './screen.js';
 import * as THREE from 'three';
 import { G, U, fogify, fxMat, smooth, damp, angDamp, clamp } from './env.js';
 import { Builder } from './geo.js';
+import { pack } from './quant.js';
+import { seen, shades, onCull, twoCounts, CULL } from './cull.js';
 
 // Tulang: 0 pinggul, 1 dada, 2 kepala, 3/13 lengan atas dan bawah kiri, 8/14 kanan, 4/5 kaki kiri, 6/7 kaki kanan,
 // 9/10/12 perlengkapan medis (dada, kepala, tangan kanan), 11 senapan (di punggung atau di tangan), 15 talinya,
@@ -69,7 +71,9 @@ function ally(hi) {
   // Garnisun benteng: mantel panjang dan helm berpinggiran lebar
   b.cyl(0.21, 0.31, 0.56, hi ? 14 : 7, { bone: 18, pos: [0, 0.79, 0.01], color: 0x34363a }).cyl(0.168, 0.232, 0.085, hi ? 18 : 8, { bone: 19, pos: [0, 1.715, 0.012], color: 0x3a3d40 }); bx(0.46, 0.06, 0.02, { bone: 18, pos: [0, 1.0, -0.2], color: 0x18191b });
   b.cyl(0.016, 0.016, 0.16, 8, { bone: 12, pos: [0.325, 0.82, -0.05], color: 0xe8eeee }).cyl(0.018, 0.018, 0.07, 8, { bone: 12, pos: [0.325, 0.78, -0.05], color: 0x40ffb0, emis: 4 });
-  return b.build();
+  // aSoft = 1 untuk kain: seragam, kantong, perban, ransel, dan mantel garnisun
+  const g = b.build(true), soft = new Set([C.suit, C.web, 0x4a4636, 0xd8d2c4, 0xaaa393, 0xb9beb8, 0x34363a].map((h) => new THREE.Color(h).r.toFixed(5) + new THREE.Color(h).b.toFixed(5))), col = g.attributes.color, f = new Float32Array(col.count); for (let k = 0; k < f.length; k++) f[k] = soft.has(col.getX(k).toFixed(5) + col.getZ(k).toFixed(5)) ? 1 : 0;
+  g.setAttribute('aSoft', new THREE.BufferAttribute(f, 1)); return pack(g);
 }
 // Lengan dibuat lurus ke bawah; tekukan dan ayunannya dihitung di shader. Tiap lengan bawah memakai pelontar shield.
 function arms(b, hi, s, C) {
@@ -147,14 +151,17 @@ vec3 posePoint(vec3 p, inout vec3 n){
   mat3 y=rY(iPos.w); n=y*n; return y*p+iPos.xyz;
 }`;
 const patch = () => ({
-  key: 'soldier', uniforms: { uT: U.uTime },
-  vPars: 'uniform float uT;' + VPARS + 'vec3 sPos;',
-  vNormal: 'sPos=posePoint(position,objectNormal);', vPos: 'transformed=sPos; vEmis=aEmis;',
+  key: 'soldier', uniforms: { uT: U.uTime }, sss: true,
+  vPars: 'uniform float uT; attribute float aSoft; varying vec3 vO,vON; varying float vSoft;' + VPARS + 'vec3 sPos;',
+  vNormal: 'vO=position; vON=normal; vSoft=aSoft; sPos=posePoint(position,objectNormal);', vPos: 'transformed=sPos; vEmis=aEmis;',
   vColor: 'if(aEmis>0.&&iMisc.y>.5&&iMisc.y<1.5) vColor=vec3(1.,.42,.05); if(aEmis>0.&&iMisc.y>1.5&&iMisc.y<2.5) vColor=vec3(1.,.93,.8); if(iMisc.y>3.5) vColor=aEmis>0.?vec3(1.,.06,.03):vColor*vec3(.5,.46,.46); vEmis*=1.-iMisc.x*(.80+.14*step(.55,fract(sin(floor(uT*7.)+iMisc.z*91.)*43758.5)));',
-  fPars: 'varying float vEmis;',
-  fColor: '{ float g=vnoise(vWPos*vec3(9.,4.,9.)); diffuseColor.rgb*=.6+.7*g; }',
-  fRough: 'roughnessFactor=clamp(roughnessFactor-.28*vnoise(vWPos*vec3(16.,3.,16.)-vec3(0.,uTime*-1.4,0.)),.14,1.);',
-  fEmis: 'totalEmissiveRadiance+=vColor*vEmis;',
+  fPars: 'varying float vEmis,vSoft; varying vec3 vO,vON; vec4 gT; vec2 sUV(){ vec3 a=abs(vON); return a.y>.6?vO.xz:(a.x>a.z?vO.zy:vO.xy); }',
+  // Pelat memakai peta logam tergores, seragam dan kantong memakai peta kain. Kain juga meneruskan sebagian cahaya ledakan dan menara dari belakang
+  fColor: '{ float g=vnoise(vO*vec3(9.,4.,9.)); vec2 q=sUV(); if(vSoft>.5) gT=texture2D(uCloth,q*3.1); else gT=texture2D(uMetal,q*1.7+.3); gAO=gT.a; diffuseColor.rgb*=(.6+.7*g)*(vSoft>.5?.65+.5*gT.a:.62+.75*gT.b); gSSS=vSoft*.8; gSSC=diffuseColor.rgb*vec3(1.7,1.15,.9)+vec3(.012,.008,.006); }',
+  fNormal: 'normal=mapN(normal,-vViewPosition,sUV(),nxy(gT)*mix(1.2,1.5,vSoft));',
+  fRough: 'roughnessFactor=clamp(mix(roughnessFactor*(.55+.95*gT.b),gT.b,vSoft)-.28*vnoise(vWPos*vec3(16.,3.,16.)-vec3(0.,uTime*-1.4,0.)),.14,1.);',
+  // LED diredupkan supaya tidak silau: 28% di dekat kamera, 60% di kejauhan agar warna perannya tetap terbaca menembus kabut
+  fEmis: 'totalEmissiveRadiance+=vColor*vEmis*mix(.28,.6,smoothstep(7.,38.,length(vViewPosition)));',
 });
 
 // Turunnya panggul supaya kaki yang menapak tetap di tanah; saat berlari kencang badan sedikit melayang di antara dua langkah
@@ -177,16 +184,17 @@ class Batch {
   constructor(geo, cap, mat, scene) {
     const g = new THREE.InstancedBufferGeometry(); for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); g.setIndex(geo.index);
     this.a = ['iPos', 'iAnim', 'iMisc', 'iAct', 'iEx'].map((n) => { const at = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, at); return at; });
-    this.n = 0; this.cap = cap; this.g = g; this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.n = 0; this.cap = cap; this.g = g; this.arr = this.a.map((x) => x.array); this.mesh = new THREE.Mesh(g, mat); this.q = twoCounts(this.mesh, (n) => { g.instanceCount = n; }); this.mesh.castShadow = this.mesh.receiveShadow = true;
     const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     dm.onBeforeCompile = (s) => { s.uniforms.uT = U.uTime; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;' + VPARS).replace('#include <begin_vertex>', 'vec3 dn=vec3(0.,1.,0.); vec3 transformed=posePoint(position,dn);'); };
     dm.customProgramCacheKey = () => 'soldierDepth'; this.mesh.customDepthMaterial = dm; scene.add(this.mesh);
   }
   push(s) {
-    if (this.n >= this.cap) return; const k = this.n++ * 4, [p, a, m, c, e] = this.a.map((x) => x.array), r = s.r;
+    if (this.n >= this.cap) return; const k = this.n++ * 4, [p, a, m, c, e] = this.arr, r = s.r;
     p[k] = s.x; p[k + 1] = r.y - legDrop(s.phase, r.run, r.crouch) * (1 - s.dead); p[k + 2] = s.z; p[k + 3] = r.yaw; a[k] = s.phase; a[k + 1] = r.run; a[k + 2] = r.crouch; a[k + 3] = r.aim; m[k] = s.dead; m[k + 1] = s.type; m[k + 2] = s.seed; m[k + 3] = r.look; c[k] = r.sh; c[k + 1] = r.carry; c[k + 2] = r.wave; c[k + 3] = r.roll; e[k] = r.gun; e[k + 1] = (s.bandL ? 4 : 0) + 0.99 * r.fl; e[k + 2] = (s.bandR ? 4 : 0) + 0.99 * r.fr; e[k + 3] = r.drag;
   }
-  flush() { this.g.instanceCount = this.n; for (const x of this.a) { x.clearUpdateRanges(); x.addUpdateRange(0, this.n * 4); x.needsUpdate = true; } this.mesh.visible = this.n > 0; this.n = 0; }
+  // vis dan cast = berapa instance pertama yang digambar di umpan warna dan umpan bayangan
+  flush(vis = this.n, cast = this.n) { this.q.seen = vis; this.q.all = cast; if (this.n) for (const x of this.a) { x.clearUpdateRanges(); x.addUpdateRange(0, this.n * 4); x.needsUpdate = true; } this.mesh.visible = this.n > 0; this.n = 0; }
 }
 
 // Pola segi enam dan warna shield, dipakai prajurit dan pemain
@@ -211,18 +219,22 @@ export class SoldierRenderer {
   constructor(scene) {
     const mat = fogify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }), patch());
     this.hi = new Batch(ally(true), mobile ? 18 : 40, mat, scene);
-    this.lo = new Batch(ally(false), 780, mat, scene); this.lo.mesh.castShadow = false; this.shields = new ShieldBatch(scene);
+    const g = ally(false); this.lo = new Batch(g, 780, mat, scene); this.lo.mesh.castShadow = false; this.dim = new Batch(g, 260, mat, scene); // dim: model ringan yang hanya menjatuhkan bayangan
+    this.shields = new ShieldBatch(scene); this.L = []; this.near = []; this.dark = []; onCull(() => this.fill());
   }
   // Setiap prajurit: {x,y,z,yaw,phase,run,crouch,aim (bekerja dengan tangan),dead,type(0 prajurit,1 pembawa bom,2 Sergeant di film,3 medis,4 garnisun musuh),seed,look,
   // sh (shield terangkat 0..1), se (sisa daya), hit, carry (-1/1 tangan yang menggotong), wave (mengacungkan tangan),
   // gun (0 di punggung, 0.75 siaga di tangan, 1 membidik, di atas 1 laras mendongak sekian radian), bandL/bandR (diperban), foldL/foldR (tangan terluka dilipat ke dada), drag (menyeret), limp (pincang)}
-  draw(lists) {
-    const c = G.camera.position, dt = G.dt || 0; const near = [];
-    for (const list of lists) for (const s of list) {
-      if (s.hidden) continue; const d = (s.x - c.x) ** 2 + (s.z - c.z) ** 2 + (s.y - c.y) ** 2;
-      soften(s, dt); if (d < 900) near.push([d, s]); else if (d > 36000 && c.y < 60) continue; else this.lo.push(s); if (s.r.sh > 0.03 && d < 36000) this.shields.push(s);
+  draw(lists) { const dt = G.dt || 0; this.L.length = 0; for (const list of lists) for (const s of list) if (!s.hidden) { soften(s, dt); this.L.push(s); } }
+  // Dipanggil tepat sebelum menggambar: hanya orang yang terlihat yang dikirim ke GPU. Yang dekat memakai model rinci. Bayangan memakai model rinci sampai 12 meter, selebihnya model ringan, termasuk untuk orang di belakang kamera
+  fill() {
+    const c = G.camera.position, { near, dark, hi, lo, dim, shields } = this; near.length = dark.length = 0; CULL.all += this.L.length;
+    for (const s of this.L) {
+      const d = s.far2 = (s.x - c.x) ** 2 + (s.z - c.z) ** 2 + (s.y - c.y) ** 2; if (d > 36000 && c.y < 60) continue; const v = seen(s.x, s.y + 0.9, s.z, 1.9);
+      if (d < 900) { if (v) near.push(s); else if (shades(s.x, s.y + 0.9, s.z, 1.9)) dark.push(s); } else if (v) lo.push(s); if (s.r.sh > 0.03 && d < 36000 && seen(s.x, s.y + 1.2, s.z, 2.6)) shields.push(s);
     }
-    near.sort((a, b) => a[0] - b[0]); near.forEach(([, s], i) => (i < this.hi.cap ? this.hi : this.lo).push(s)); this.hi.flush(); this.lo.flush(); this.shields.flush();
+    near.sort(byFar); let own = 0; for (let k = 0; k < near.length; k++) { const s = near[k]; (k < hi.cap ? hi : lo).push(s); if (k < hi.cap && s.far2 < 144) own++; else dim.push(s); } for (const s of dark) dim.push(s); CULL.seen += hi.n + lo.n; CULL.shade += dark.length; hi.flush(hi.n, own); lo.flush(); dim.flush(0); shields.flush();
   }
 }
+const byFar = (a, b) => a.far2 - b.far2;
 export function mkSoldier(o) { return { x: 0, y: 0, z: 0, yaw: 0, phase: Math.random() * 6.28, run: 0, crouch: 0, aim: 0, dead: 0, type: 0, seed: Math.random(), look: 0, sh: 0, se: 1, up: 0, hit: 0, tilt: 0, carry: 0, wave: 0, gun: 0, drag: 0, limp: 0, bandL: 0, bandR: 0, foldL: 0, foldR: 0, hp: 100, hidden: false, st: 'idle', t: 0, vx: 0, vy: 0, vz: 0, tx: 0, tz: 0, alive: true, ...o }; }

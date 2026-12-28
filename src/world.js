@@ -3,6 +3,11 @@ import * as THREE from 'three';
 import * as BGU from 'three/addons/utils/BufferGeometryUtils.js';
 import { G, U, NOISE, FOG, fogify, panelMat, fxMat, clamp, smooth, lerp, rng, rand } from './env.js';
 import { Builder } from './geo.js';
+import { HDRI, SKYGLSL } from './sky.js';
+import { pack, note } from './quant.js';
+import { cullStatic } from './cull.js';
+import { buildDebris } from './gen.js';
+import { mobile } from './screen.js';
 
 // Turret dan benteng berada jauh dari titik pendaratan, jadi penyerbuan dimulai dengan lari panjang.
 export const FAR = 390;
@@ -107,38 +112,64 @@ export function losClear(ax, ay, az, bx, by, bz) {
 }
 
 /* ---------- Mesh ---------- */
-export const W = { rain: { value: 1 }, rainMin: { value: 0 }, power: { value: 1 }, lightningAt: 6, flashT: 0, searchlights: [], banners: [], bands: [] };
+export const W = { rain: { value: 1 }, rainMin: { value: 0 }, power: { value: 1 }, lightningAt: 6, flashT: 0, searchlights: [], banners: [] };
 export const steelMat = panelMat({ scale: 0.9, rough: 0.5, metal: 0.6, emisGain: W.power });
 export const concreteMat = panelMat({ scale: 0.28, rough: 0.72, metal: 0.05, emisGain: W.power });
 
 function buildTerrain(scene) {
-  const pos = new Float32Array(GN * GM * 3), idx = [];
+  const pos = new Float32Array(GN * GM * 3), idx = []; let y0 = 1e9, y1 = -1e9; for (const h of HG) { y0 = Math.min(y0, h); y1 = Math.max(y1, h); }
   for (let j = 0; j < GM; j++) for (let i = 0; i < GN; i++) { const a = j * GN + i; pos[a * 3] = GX0 + i * GS; pos[a * 3 + 1] = HG[a]; pos[a * 3 + 2] = GZ0 + j * GS; }
   for (let j = 0; j < GM - 1; j++) for (let i = 0; i < GN - 1; i++) { const a = j * GN + i, b = a + 1, c = a + GN, d = c + 1; idx.push(a, c, b, b, c, d); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const m = fogify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 }), {
     key: 'ground',
-    fPars: 'float gPud,gH,gFade;',
+    fPars: 'float gPud,gH,gFade,gDamp; vec3 gN;',
     fColor: /* glsl */`
       { vec3 w=vWPos; float dist=length(w-cameraPosition); gFade=1./(1.+dist*dist*.0009);
-        float big,mid,fine; vec2 g=w.xz;
-        if(dist<48.){ big=hnoise2(g*.05)*.5+hnoise2(g*.103+7.)*.27+hnoise2(g*.21+3.)*.17; mid=hnoise2(g*.45)*.52+hnoise2(g*.93+5.)*.27+hnoise2(g*1.9+9.)*.15; fine=hnoise2(g*5.); }
-        else { big=fbm(vec3(g*.05,1.)); mid=fbm(vec3(g*.45,4.)); fine=.5; }
-        float shore=smoothstep(1.5,.2,w.y);
-        gPud=smoothstep(.56,.66,big+.16*(mid-.5)+shore*.12);
-        float ripple=sin(w.z*2.6+w.x*.7+mid*9.)*.5+.5;
-        gH=mid*.32+fine*.05+ripple*.06;
+        float big,mid; vec2 g=w.xz; vec3 W=inverseTransformDirection(normalize(vNormal),viewMatrix);
+        big=dist<48.?hnoise2(g*.05)*.5+hnoise2(g*.103+7.)*.27+hnoise2(g*.21+3.)*.17:fbm(vec3(g*.05,1.)); mid=vnoise(vec3(g*.45,4.))*.56+vnoise(vec3(g*1.3,9.))*.38;
+        // Dua ukuran peta pasir dengan arah berbeda supaya ulangannya tidak kelihatan
+        const mat2 R2=mat2(.8,.6,-.6,.8); vec4 a=texture2D(uSand,g*.21), b=texture2D(uSand,R2*g*.067+.3); vec2 t=nxy(a)*(.35+.45*gFade)+nxy(b)*R2*.5; vec2 ra=vec2(a.b*.6+b.b*.4,a.a*(.55+.45*b.a));
+        float shore=smoothstep(1.5,.2,w.y), pq=big+.16*(mid-.5)+shore*.12+.05*(ra.y-.8), flat1=smoothstep(.86,.95,W.y);
+        gPud=smoothstep(.565,.615,pq)*flat1; gDamp=smoothstep(.47,.58,pq)*flat1; gH=0.; float fine=ra.y;
+        gN=normalize(vec3(W.x+t.x,W.y,W.z+t.y));
+        // Lereng curam memakai peta batu
+        float st=smoothstep(.84,.70,W.y); if(st>.01){ vec2 q; vec3 n=triN(uRock,w*.075+1.4*vnoise(w*.021),W,1.2,q); gN=normalize(mix(gN,n,st)); ra=mix(ra,q,st); }
+        gAO=mix(ra.y,1.,gPud); gFade=ra.x;
         vec3 sand=mix(vec3(.052,.044,.036),vec3(.118,.100,.080),mid), mud=mix(vec3(.030,.028,.026),vec3(.072,.064,.056),mid);
         vec3 c=mix(sand,mud,smoothstep(150.,20.,w.z+40.*(big-.5)));
-        c*=.7+.5*fine; c=mix(c,vec3(.020,.024,.027),gPud*.85);
+        c=mix(c,vec3(.075,.077,.080)*(.5+mid),st)*(.55+.62*fine)*(1.-.38*gDamp); c=mix(c,vec3(.016,.019,.021),gPud*.9);
         diffuseColor.rgb=c;
         if(gPud>.05 && dist<20.){ vec2 q=w.xz*4.2; vec2 id=floor(q); vec2 f=fract(q)-.5; float h=h12(id);
           float t=fract(uTime*1.7+h); float d=length(f-(vec2(h12(id+3.),h12(id+5.))-.5)*.3)-t*.34;
-          gH=mix(gH,cos(d*30.)*smoothstep(.10,.0,abs(d))*(1.-t)*(1.-t)*.0045*smoothstep(20.,8.,dist),gPud); } else gH*=1.-gPud*.9; }`,
-    fRough: 'roughnessFactor=mix(.62+.3*gH,.07,gPud);',
-    fNormal: 'normal=bumpN(normal,-vViewPosition,gH,.62*gFade+.03);',
+          gH=mix(gH,cos(d*30.)*smoothstep(.10,.0,abs(d))*(1.-t)*(1.-t)*.0045*smoothstep(20.,8.,dist),gPud); } }`,
+    fRough: 'roughnessFactor=mix(mix(gFade,gFade*.55,gDamp),.05,gPud);',
+    fNormal: /* glsl */`{ vec3 W=inverseTransformDirection(normal,viewMatrix); vec3 n=gN; if(gPud>.01){ vec2 q=vWPos.xz, rp=(vec2(vnoise(vec3(q*2.3,uTime*1.3)),vnoise(vec3(q*2.3+31.,uTime*1.3)))-.5)*.05; n=normalize(mix(gN,normalize(vec3(W.x*.25+rp.x,1.,W.z*.25+rp.y)),gPud*.97)); } normal=normalize((viewMatrix*vec4(n,0.)).xyz); if(gPud>.05) normal=bumpN(normal,-vViewPosition,gH*gPud,.6); }`,
+    fMirror: 'if(gPud>.02&&uMirOn>0.){ vec3 R=reflect(normalize(vWPos-cameraPosition),inverseTransformDirection(normal,viewMatrix)); R.y=abs(R.y); vec4 m=mirror(vWPos,R,12.); radiance=mix(radiance,m.rgb+radiance*.10,m.a*gPud); }',
   });
-  const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; scene.add(mesh); W.terrain = mesh;
+  // Tanah untuk grafis Ringan: satu peta pasir, noise dari tekstur, genangan rata tanpa riak dan cincin hujan, lereng tanpa peta batu
+  const lite = fogify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 }), {
+    key: 'groundLite', fPars: 'float gPud,gR; vec3 gN;',
+    fColor: /* glsl */`
+      { vec2 g=vWPos.xz; vec3 v=vWPos-cameraPosition, W=inverseTransformDirection(normalize(vNormal),viewMatrix); float fd=1./(1.+dot(v,v)*.0009), big=vnoise(vec3(g*.05,1.))*.5+vnoise(vec3(g*.103+7.,1.))*.27+.085, mid=vnoise(vec3(g*.45,4.))*.56+.19;
+        vec4 a=texture2D(uSand,g*.21); vec2 t=nxy(a)*(.35+.6*fd); float shore=smoothstep(1.5,.2,vWPos.y), pq=big+.16*(mid-.5)+shore*.12+.05*(a.a-.8), flat1=smoothstep(.86,.95,W.y), damp=smoothstep(.47,.58,pq)*flat1, st=smoothstep(.84,.70,W.y);
+        gPud=smoothstep(.565,.615,pq)*flat1; gN=normalize(mix(vec3(W.x+t.x,W.y,W.z+t.y),vec3(W.x*.25,1.,W.z*.25),gPud*.97)); gAO=mix(a.a,1.,gPud); gR=mix(mix(a.b,a.b*.55,damp),.05,gPud);
+        vec3 c=mix(mix(vec3(.052,.044,.036),vec3(.118,.100,.080),mid),mix(vec3(.030,.028,.026),vec3(.072,.064,.056),mid),smoothstep(150.,20.,vWPos.z+40.*(big-.5)));
+        c=mix(c,vec3(.075,.077,.080)*(.5+mid),st)*(.55+.62*a.a)*(1.-.38*damp); diffuseColor.rgb=mix(c,vec3(.016,.019,.021),gPud*.9); }`,
+    fRough: 'roughnessFactor=gR;', fNormal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);',
+  });
+  W.groundLook = (v) => { for (const t of W.terrain.children) t.material = v ? lite : m; };
+  // Titik disimpan sebagai bilangan 16 bit di kisi yang pas dengan jarak antar titik (143 langkah per petak), dikembalikan ke meter oleh skala mesh.
+  // Normal dikalikan skala dulu karena matriks normal membaginya lagi
+  const K = 143, sx = GS / K, sy = (y1 - y0) / 65534, P = new Int16Array(GN * GM * 4), Nq = new Int16Array(GN * GM * 4), N = g.attributes.normal, n3 = new THREE.Vector3(), hx = (GN - 1) / 2 * K | 0, hz = (GM - 1) / 2 * K | 0;
+  for (let j = 0, a = 0; j < GM; j++) for (let i = 0; i < GN; i++, a++) { P[a * 4] = i * K - hx; P[a * 4 + 1] = Math.round((HG[a] - y0) / sy) - 32767; P[a * 4 + 2] = j * K - hz; n3.set(N.getX(a) * sx, N.getY(a) * sy, N.getZ(a) * sx).normalize(); Nq[a * 4] = n3.x * 32767; Nq[a * 4 + 1] = n3.y * 32767; Nq[a * 4 + 2] = n3.z * 32767; }
+  const old = pos.byteLength * 2 + idx.length * 4, ap = new THREE.BufferAttribute(P, 4), an = new THREE.BufferAttribute(Nq, 4, true), T = 48, root = W.terrain = new THREE.Group(); let first = true;
+  // Medan dipotong menjadi ubin 120 meter yang berbagi titik yang sama, jadi ubin di luar pandangan dilewati tanpa celah di sambungannya
+  for (let tj = 0; tj < GM - 1; tj += T) for (let ti = 0; ti < GN - 1; ti += T) {
+    const L = [], i1 = Math.min(ti + T, GN - 1), j1 = Math.min(tj + T, GM - 1); let lo = 1e9, hi = -1e9; for (let j = tj; j <= j1; j++) for (let i = ti; i <= i1; i++) { const a = j * GN + i; lo = Math.min(lo, HG[a]); hi = Math.max(hi, HG[a]); if (i < i1 && j < j1) L.push(a, a + GN, a + 1, a + 1, a + GN, a + GN + 1); }
+    const q = new THREE.BufferGeometry(); q.setAttribute('position', ap); q.setAttribute('normal', an); q.setIndex(new THREE.BufferAttribute(new Uint32Array(L), 1)); q.boundingSphere = new THREE.Sphere(new THREE.Vector3((ti + i1) / 2 * K - hx, ((lo + hi) / 2 - y0) / sy - 32767, (tj + j1) / 2 * K - hz), Math.hypot((i1 - ti) * GS / 2, (hi - lo) / 2, (j1 - tj) * GS / 2) / Math.max(sx, sy) + 1);
+    const t = new THREE.Mesh(q, m); t.receiveShadow = true; t.scale.set(sx, sy, sx); t.position.set(GX0 + hx * sx, y0 + 32767 * sy, GZ0 + hz * sx); root.add(t); note(first ? old : 0, q); first = false;
+  } scene.add(root); g.dispose();
   const half = new Uint16Array(GN * GM); for (let k = 0; k < half.length; k++) half[k] = THREE.DataUtils.toHalfFloat(HG[k]);
   W.heightTex = new THREE.DataTexture(half, GN, GM, THREE.RedFormat, THREE.HalfFloatType);
   W.heightTex.magFilter = W.heightTex.minFilter = THREE.LinearFilter; W.heightTex.needsUpdate = true;
@@ -148,17 +179,22 @@ function buildSea(scene) {
   const g = new THREE.PlaneGeometry(900, 420, 180, 120); g.rotateX(-Math.PI / 2); g.translate(0, 0, 415);
   const wave = 'float sw(vec2 p){ return sin(p.y*.16+uT*.9+sin(p.x*.03)*2.)*.32+sin(p.x*.11+p.y*.07-uT*.7)*.22+sin(p.y*.42+p.x*.2+uT*1.6)*.08; }';
   const m = fogify(new THREE.MeshStandardMaterial({ color: 0x0b1a20, roughness: 0.12, metalness: 0.1 }), {
-    key: 'sea', uniforms: { uT: U.uTime },
-    vPars: 'uniform float uT;' + wave,
-    vPos: 'transformed.y+=sw(position.xz)*smoothstep(218.,260.,position.z);',
-    fPars: 'float gS;',
+    key: 'sea', uniforms: { uT: U.uTime }, sss: true,
+    vPars: 'uniform float uT; varying float vH;' + wave,
+    vNormal: 'float sk=smoothstep(218.,260.,position.z); { vec2 p=position.xz; objectNormal=normalize(vec3((sw(p-vec2(.6,0.))-sw(p+vec2(.6,0.)))*sk,1.2,(sw(p-vec2(0.,.6))-sw(p+vec2(0.,.6)))*sk)); }',
+    vPos: 'vH=sw(position.xz)*sk; transformed.y+=vH;',
+    fPars: 'float gS,gFoam; varying float vH;',
     fColor: /* glsl */`
       { vec2 p=vWPos.xz; float a=vnoise(vec3(p*.35,uTime*.6)), b=vnoise(vec3(p*1.6+9.,uTime*1.1)); gS=a*.7+b*.25;
         float edge=p.y-229.+5.*(vnoise(vec3(p.x*.06,0.,uTime*.12))-.5);
         float roll=sin(edge*.42+uTime*.85+a*2.5);
         float foam=smoothstep(.55,1.,roll)*smoothstep(46.,2.,edge)*smoothstep(.35,.75,b+.25*a)+smoothstep(4.,0.,abs(edge-1.5+2.*sin(uTime*.6)))*smoothstep(.3,.7,b);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.38,.40),clamp(foam,0.,1.)); }`,
-    fNormal: '{ float d=length(vViewPosition); normal=bumpN(normal,-vViewPosition,gS,1.3/(1.+d*.03)); }',
+        gFoam=clamp(foam,0.,1.); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.38,.40),gFoam);
+        // Cahaya bulan menembus puncak ombak yang tipis
+        gSSS=smoothstep(-.15,.55,vH+.25*(a-.5))*1.5+gFoam*.5; gSSC=vec3(.030,.170,.165); }`,
+    fRough: 'roughnessFactor=mix(.10,.75,gFoam);',
+    fNormal: '{ float d=length(vViewPosition); normal=bumpN(normal,-vViewPosition,gS,1.1/(1.+d*.03)); }',
+    fMirror: 'if(uMirOn>0.){ vec3 R=reflect(normalize(vWPos-cameraPosition),inverseTransformDirection(normal,viewMatrix)); R.y=abs(R.y); vec4 m=mirror(vWPos,R,30.); radiance=mix(radiance,m.rgb+radiance*.10,m.a*(1.-gFoam)); }',
   });
   const mesh = new THREE.Mesh(g, m); scene.add(mesh); W.sea = mesh;
 }
@@ -184,19 +220,22 @@ function rockGeo(seed) {
 const LINES = [RUN, ...ROUTES];
 export function routeD(px, pz) { let m = 1e9; for (const R of LINES) for (let k = 0; k < R.length - 1; k++) { const [ax, az] = R[k], [bx, bz] = R[k + 1], t = clamp(((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)); m = Math.min(m, Math.hypot(px - ax - t * (bx - ax), pz - az - t * (bz - az))); } return m; }
 export const rockMat = fogify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.02 }), {
-  key: 'rock', fPars: 'float gR,gK;',
+  key: 'rock', fPars: 'float gR; vec2 gQ; vec3 gN;',
   fColor: /* glsl */`
-    { vec3 w=vWPos; vec3 q=vec3(w.x*3.,w.y*7.,w.z*3.); if(length(w-cameraPosition)<16.){ gR=hnoise(w*1.15)*.6+hnoise(w*2.5+4.)*.34; gK=hnoise(q+gR*2.)*.6+hnoise(q*2.3)*.34; } else { gR=fbm(w*1.15); gK=fbm(q+gR*2.); } float cr=smoothstep(.03,.0,abs(gR-.47));
-      vec3 c=mix(vec3(.055,.058,.062),vec3(.185,.18,.172),gR*gR*1.6)*(.55+.9*gK); c*=1.-.7*cr;
+    { vec3 w=vWPos, W=inverseTransformDirection(normalize(vNormal),viewMatrix); gR=vnoise(w*1.15)*.62+vnoise(w*2.6+4.)*.33; gN=triN(uRock,w*.27,W,1.15,gQ);
+      float d=length(w-cameraPosition); if(d<16.){ vec2 q; vec3 n=triN(uRock,w.yzx*1.13+.4,W,.7,q); float k=smoothstep(16.,7.,d); gN=normalize(gN+(n-W)*k); gQ=mix(gQ,vec2(gQ.x*.6+q.x*.4,gQ.y*q.y),k); } gAO=gQ.y;
+      vec3 c=mix(vec3(.055,.058,.062),vec3(.185,.18,.172),gR*gR*1.6)*(.42+1.1*gQ.x)*(.35+.75*gQ.y);
       diffuseColor.rgb=mix(c,vec3(.042,.05,.036),smoothstep(.55,.75,gR)*.5); }`,
-  fRough: 'roughnessFactor=clamp(.22+.65*gK,.16,.9);',
-  fNormal: '{ float d=length(vViewPosition); normal=bumpN(normal,-vViewPosition,gK*.24+gR*.25,1./(1.+d*d*.0012)); }',
+  fRough: '{ float wet=smoothstep(.35,.7,vnoise(vWPos*vec3(2.2,.5,2.2))); roughnessFactor=clamp(gQ.x*mix(1.05,.55,wet),.16,.95); }', // aliran air hujan membuat sebagian sisi lebih licin
+  fNormal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);',
 });
 
 // Koridor pandang untuk adegan pesawat tertembak di garis pantai
 const sightline = (x, z) => z > 142 && x > -62 && x < -16;
 // Kemiringan pandang dari sensor turret terdekat. Batu makin tinggi di dekat turret supaya tetap menutupi orang di belakangnya.
 const slope = (x, z) => Math.max(...TURRET_POS.map((t) => (TOWER + 20) / Math.max(24, Math.hypot(t.x - x, t.z - z))));
+// Titik kembar disatukan dulu, baru atributnya dikecilkan
+const packRock = (g) => pack(BGU.mergeVertices(g, 1e-4), g.attributes.position.array.byteLength * 2);
 function buildRocks(scene) {
   const r = rng(2024), big = [], small = [];
   for (const R of ROUTES) for (const [x, z] of R) big.push({ x, z, r: 3.3, h: clamp(1.4 + 3.7 * slope(x, z), 3.4, 7.8), node: true });
@@ -209,20 +248,20 @@ function buildRocks(scene) {
     big.push({ x, z, r: s, h: Math.max(s * lerp(0.7, 1.3, r()), s > 1.9 ? 1.1 + 1.8 * slope(x, z) : 0) });
   }
   for (let k = 0; k < 3000; k++) { const b = big[(r() * big.length) | 0], a = r() * 6.283, d = b.r * lerp(1.1, 2.4, r()); small.push({ x: b.x + Math.cos(a) * d, z: b.z + Math.sin(a) * d, r: lerp(0.08, 0.5, r() ** 2.4) }); }
-  const V = 6, B = 9, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), bandOf = (b) => clamp(Math.floor((185 - b.z) / 100), 0, B - 1);
+  const V = 6, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3();
   const put = (g, list, isBig) => {
-    for (let band = 0; band < B; band++) {
-      const L = list.filter((b) => bandOf(b) === band); if (!L.length) continue; const im = new THREE.InstancedMesh(g, rockMat, L.length);
+    { // urutan pita jarak dipertahankan supaya arah tiap batu tetap sama seperti sebelumnya
+      const band = (b) => clamp(Math.floor((185 - b.z) / 100), 0, 8), L = list.slice().sort((a, b) => band(a) - band(b)), im = new THREE.InstancedMesh(g, rockMat, L.length);
       L.forEach((b, k) => {
         const y = groundY(b.x, b.z), h = b.h || b.r * 0.8, yaw = r() * 6.283; q.setFromEuler(isBig ? e.set((r() - 0.5) * 0.16, yaw, (r() - 0.5) * 0.16) : e.set(r() * 6, yaw, r() * 6));
         im.setMatrixAt(k, m4.compose(p3.set(b.x, y + (isBig ? h * 0.1 : b.r * 0.2), b.z), q, s3.set(b.r * 1.08, h * 1.02, b.r * 1.08))); if (isBig) addCollider(b.x, b.z, b.r, y + h * 1.12, 'rock', { hx: b.r * 0.9, hz: b.r * 0.86, yaw });
       });
-      im.castShadow = isBig; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); W.bands.push({ im, z0: Math.max(...L.map((b) => b.z)), z1: Math.min(...L.map((b) => b.z)) });
+      im.castShadow = isBig; im.receiveShadow = true; scene.add(im); cullStatic(im, isBig ? 1e9 : mobile ? 90 : 170);
     }
   };
-  for (let v = 0; v < V; v++) put(rockGeo(11 + v * 7), big.filter((b, k) => k % V === v), true);
-  put(BGU.toCreasedNormals(chunk(rng(3), 1, 0.7, 0.85, 2, 5, 0.1), 0.3), small, false);
-  W.rocks = big;
+  for (let v = 0; v < V; v++) put(packRock(rockGeo(11 + v * 7)), big.filter((b, k) => k % V === v), true);
+  put(packRock(BGU.toCreasedNormals(chunk(rng(3), 1, 0.7, 0.85, 2, 5, 0.1), 0.3)), small, false);
+  W.rocks = big; W.debris = buildDebris(scene, { groundY, groundN, routeD, noise: n2, rocks: big, turrets: TURRET_POS, z0: -250 - FAR, z1: 186 });
 }
 
 function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
@@ -241,7 +280,7 @@ function buildProps(scene) {
   const r = rng(99), add = (b, mat, spots, tag) => {
     const im = new THREE.InstancedMesh(b.build ? b.build() : b, mat, spots.length), o = new THREE.Object3D();
     spots.forEach((s, k) => { o.position.set(s.x, groundY(s.x, s.z) + (s.y || 0), s.z); o.rotation.set(s.rx || 0, s.ry || 0, s.rz || 0); o.scale.setScalar(s.s || 1); o.updateMatrix(); im.setMatrixAt(k, o.matrix); if (tag) addCollider(s.x, s.z, tag.r, o.position.y + tag.h, tag.tag || 'prop'); });
-    im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im); return im;
+    im.castShadow = im.receiveShadow = true; scene.add(im); return cullStatic(im);
   };
   // Landak besi anti-tank seperti di pantai Normandia
   const hh = new Builder().set({ color: 0x3a2f28, bevel: 0.02 });
@@ -320,13 +359,16 @@ function buildFortress(scene) { scene0 = scene;
   if (new URLSearchParams(location.search).has('debug')) W.flagArt = [hang.image, fly.image];
   const cloth = (tex, disp, low) => fxMat({ blending: THREE.NormalBlending, side: THREE.DoubleSide, depthWrite: true, transparent: false, uniforms: { t: { value: tex }, uOn: W.power },
     vertexShader: `varying vec2 vU; varying vec3 vW,vN; vec3 D(vec3 p,vec2 u,float s){ ${disp} return p; } void main(){ vU=uv; float s=modelMatrix[3].x*.7; vec3 a=D(position,uv,s), dx=D(position+vec3(.08,0.,0.),uv,s)-a, dy=D(position+vec3(0.,.08,0.),uv,s)-a; vN=normalize(mat3(modelMatrix)*cross(dx,dy)); vec4 w=modelMatrix*vec4(a,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `uniform sampler2D t; uniform float uOn; varying vec2 vU; varying vec3 vW,vN; void main(){ vec3 c=texture2D(t,vU).rgb, d=vW-cameraPosition; float L=length(d); d/=L; vec3 n=normalize(vN); if(dot(n,d)>0.) n=-n; float k=max(0.,dot(n,normalize(vec3(.25,-.5,.85)))), r=pow(1.-abs(dot(n,d)),2.); float T=fogT(vW);
-      c*=uFogCol*5.+uFlash*vec3(1.1,1.3,1.6)+vec3(1.,1.02,1.06)*uOn*(${low})*pow(k,3.)*2.1+r*.05; gl_FragColor=vec4(c*T+fogAmb(d)*(1.-T)+fogInscat(cameraPosition,d,L),1.); }` });
+    fragmentShader: `uniform sampler2D t,uCloth; uniform vec3 uMoonD; uniform float uOn; varying vec2 vU; varying vec3 vW,vN; void main(){ vec3 c=texture2D(t,vU).rgb, d=vW-cameraPosition, c0=c; float L=length(d); d/=L; vec3 n=normalize(vN); if(dot(n,d)>0.) n=-n; vec4 q=texture2D(uCloth,vU*vec2(5.,9.)); n=normalize(n+vec3(q.xy*2.-1.,0.)*.55); c*=.45+.6*q.a; float k=max(0.,dot(n,normalize(vec3(.25,-.5,.85)))), r=pow(1.-abs(dot(n,d)),2.); float T=fogT(vW);
+      c*=uFogCol*5.+uFlash*vec3(1.1,1.3,1.6)+vec3(1.,1.02,1.06)*uOn*(${low})*pow(k,3.)*2.1+r*.05; 
+      // Kain tipis meneruskan cahaya dari belakang: bulan, kilat, ledakan, dan menara
+      vec3 tr=(vec3(.10,.13,.17)+uFlash*vec3(.8,1.,1.3))*pow(max(0.,dot(d,uMoonD)),4.); for(int i=0;i<${6};i++){ vec3 e=uGlowPos[i].xyz-vW; float l=length(e); tr+=uGlowCol[i]*pow(max(0.,dot(d,e/l)),4.)*14./(1.+.004*l*l); } c+=(c0*1.4+c0*c0*2.)*tr;
+      gl_FragColor=vec4(c*T+fogAmb(d)*(1.-T)+fogInscat(cameraPosition,d,L),1.); }` });
   const hm = cloth(hang, 'float f=1.-u.y, g=.6+.4*sin(uTime*.37+s); p.z+=f*(.22+.5*g)*sin(p.y*.75+uTime*1.9+s+p.x*.55)+f*f*g*.7+sin(p.x*1.9+s+uTime*.6)*.10*f; p.x+=f*f*.35*sin(uTime*.8+s);', '.18+.95*exp(-vU.y*1.5)');
   const pm = cloth(fly, 'float f=u.x, g=.75+.25*sin(uTime*.53+s); p.z+=pow(f,.8)*(.85*g*sin(p.x*1.05-uTime*5.2+s+p.y*.35)+.22*sin(p.x*2.6-uTime*8.3+p.y*.9)); p.y+=-f*f*(1.5-g*.9)+f*.18*sin(p.x*1.3-uTime*4.6+s); p.x*=1.-.06*f;', '.4');
-  const hg = new THREE.PlaneGeometry(5.4, 15.1, 10, 34), fg = new THREE.PlaneGeometry(8.4, 5, 30, 12).translate(4.2, 0, 0);
-  for (const [x, y, z, yaw, k] of spots) { const q = new THREE.Mesh(hg, hm); q.position.set(x, y, z + 0.5); q.rotation.y = yaw; q.scale.set(k, k, 1); q.frustumCulled = false; m.add(q); W.banners.push(q); }
-  for (const [x, y, z] of poles) { const q = new THREE.Mesh(fg, pm); q.position.set(x + 0.15, y + 10.2, z); q.rotation.y = -0.35; q.frustumCulled = false; m.add(q); W.banners.push(q); }
+  const hg = new THREE.PlaneGeometry(5.4, 15.1, 10, 34), fg = new THREE.PlaneGeometry(8.4, 5, 30, 12).translate(4.2, 0, 0); hg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 11); fg.boundingSphere = new THREE.Sphere(new THREE.Vector3(4.2, 0, 0), 7.5); // dilebihkan karena kainnya bergerak di shader
+  for (const [x, y, z, yaw, k] of spots) { const q = new THREE.Mesh(hg, hm); q.position.set(x, y, z + 0.5); q.rotation.y = yaw; q.scale.set(k, k, 1); m.add(q); W.banners.push(q); }
+  for (const [x, y, z] of poles) { const q = new THREE.Mesh(fg, pm); q.position.set(x + 0.15, y + 10.2, z); q.rotation.y = -0.35; m.add(q); W.banners.push(q); }
   // Bendera besar dan dua panji di gedung utama; tidak ikut daftar bendera tembok karena baru terlihat saat penyerbuan
   yard.flag = new THREE.Mesh(fg, pm); yard.flag.scale.setScalar(1.7); yard.flag.frustumCulled = false; yard.hang = [-1, 1].map((s) => { const q = new THREE.Mesh(hg, hm); q.position.set(s * 11, g0 + 11, Z - 77.2); q.frustumCulled = false; yard.g.add(q); return q; }); yard.g.add(yard.flag); W.setBreach(false);
   // Cahaya lampu bawah yang merambat naik di tembok
@@ -342,15 +384,14 @@ function buildFortress(scene) { scene0 = scene;
 
 function buildSky(scene) {
   const m = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { ...U },
+    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { ...U, uSky: HDRI },
     vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
-    fragmentShader: NOISE + FOG + /* glsl */`
+    fragmentShader: NOISE + FOG + SKYGLSL + /* glsl */`
       varying vec3 vD;
       void main(){
-        vec3 rd=normalize(vD); vec2 q=rd.xz/(abs(rd.y)+.2);
-        float n=fbm(vec3(q*1.5+uTime*.012,uTime*.02)); float n2=fbm(vec3(q*3.4-uTime*.02,3.+uTime*.03));
-        vec3 storm=vec3(.012,.019,.028)*(.35+1.7*n*n2*2.)+uFlash*vec3(.30,.40,.62)*pow(n,2.)*1.8;
-        float T=exp(-fogOD(cameraPosition,rd,700.));
+        vec3 rd=normalize(vD); vec4 sk=hdri(rd);
+        vec3 storm=sk.rgb*1.5+moonAt(rd,sk.a)+uFlash*vec3(.30,.40,.62)*(.12+.9*sk.a*sk.a);
+        float T=exp(-fogOD(cameraPosition,rd,700.)*.62); // langit sedikit lebih tembus kabut supaya bentuk awannya terbaca
         storm=storm*T+fogAmb(rd)*(1.-T)+fogInscat(cameraPosition,rd,700.);
         vec3 c=floor(rd*190.); float st=step(.9975,h13(c))*smoothstep(.55,.1,length(fract(rd*190.)-.5));
         vec3 md=normalize(vec3(-.35,.42,-.8)); float mo=dot(rd,md);
@@ -427,8 +468,6 @@ export function buildWorld(scene) {
 }
 
 export function updateWorld(dt, onThunder) {
-  // Batu yang sudah tertelan kabut tidak perlu digambar. Jaraknya ikut melebar saat kabut menipis atau kamera naik
-  { const c = G.camera.position, far = 6 / Math.max(0.004, U.uFogA.value) * (1 + Math.max(0, c.y - 8) * 0.05); for (const b of W.bands) b.im.visible = U.uAlt.value < 0.5 && c.z - b.z0 < far && b.z1 - c.z < far; }
   W.lightningAt -= dt;
   if (W.lightningAt < 0) { W.lightningAt = rand(7, 19); const p = rand(0.55, 1.1); strike(p); onThunder && onThunder(p); }
   if (W.flashT > 0) {

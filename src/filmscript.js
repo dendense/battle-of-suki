@@ -375,7 +375,7 @@ export const SCORE = {
   M01: 'The Quiet', M02: 'Low Orbit', M03: 'The Drop', M04: 'Nobody Move', M05: 'What Slept Under the Sand', M06: 'Six Hundred Meters',
   M07: 'Three Arrows', M08: 'Four Pairs of Hands', M09: 'Carry', M10: 'Bunda', M11: 'The Wall We Are', M12: 'Fifteen Seconds',
   M13: 'That Is One', M14: 'One Good Hand', M15: 'Thursday', M16: 'One More', M17: 'Count', M18: 'Every Name',
-  M19: 'Somebody Has to Hold It', M20: 'Rifles',
+  M19: 'Somebody Has to Hold It', M20: 'Rifles', M21: 'Unus Manet',
 };
 
 // Nama berkas suara untuk satu baris dialog, tanpa ekstensi. Nama pemain sengaja tidak ikut supaya berkasnya tetap cocok.

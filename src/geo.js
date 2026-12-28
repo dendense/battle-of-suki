@@ -2,6 +2,7 @@
 // dengan warna, pendar (aEmis), dan indeks tulang (aBone) per titik.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { pack } from './quant.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _nm = new THREE.Matrix3();
 const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _v = new THREE.Vector3(), _c = new THREE.Color();
@@ -47,7 +48,8 @@ export class Builder {
     const m = new THREE.Matrix4().compose(A.clone().addScaledVector(D, 0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.normalize()), new THREE.Vector3(1, 1, 1));
     return this.add(new THREE.CylinderGeometry(r1, r0, L, o.seg || 8, 1), { ...o, matrix: m });
   }
-  build() {
+  // raw = true: geometri 32 bit untuk pembuat yang masih mau menambah atribut sebelum memanggil pack()
+  build(raw) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
@@ -55,6 +57,6 @@ export class Builder {
     g.setAttribute('aEmis', new THREE.Float32BufferAttribute(this.e, 1));
     g.setAttribute('aBone', new THREE.Float32BufferAttribute(this.b, 1));
     g.setIndex(this.i);
-    return g;
+    return raw ? g : pack(g);
   }
 }

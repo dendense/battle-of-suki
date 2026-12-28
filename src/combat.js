@@ -7,8 +7,11 @@ import { hullHit } from './ships.js';
 import { cloakAt } from './cloak.js';
 import { turrets, HEIGHT } from './turret.js';
 import { SFX } from './audio.js';
+import { Pool } from './pool.js';
 
-export const bolts = [], tracers = [];
+const boltPool = new Pool(() => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, src: 0, air: false, steel: false, rock: false })), tracePool = new Pool(() => ({ x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, L: 0, s: 0, col: null, w: 0, speed: 0, spark: true }), (t) => { t.spark = true; t.col = null; });
+export const bolts = boltPool.live, tracers = tracePool.live;
+export function addBolt(x, y, z, vx, vy, vz, life, src, air = false) { const b = boltPool.take(); b.x = x; b.y = y; b.z = z; b.vx = vx; b.vy = vy; b.vz = vz; b.life = life; b.src = src; b.air = air; b.steel = b.rock = false; return b; }
 // Diisi main.js: siapa yang bisa terkena dan siapa yang boleh dibidik.
 export const hooks = { blast: () => {}, boltNear: () => false, target: () => null, lockPlayer: () => {}, megaPath: () => null };
 const V = new THREE.Vector3(), M = new THREE.Vector3(), D = new THREE.Vector3(), HN = new THREE.Vector3();
@@ -19,11 +22,11 @@ export function fireBolt(t, b, spread) {
   t.muzzle(b, M); const s = (b.n % 4), ox = (s & 1 ? 1.35 : -1.35), oy = (s & 2 ? 0.75 : -0.75);
   M.x += Math.cos(b.yaw) * ox; M.z -= Math.sin(b.yaw) * ox; M.y += oy;
   D.set(b.tgt.x + rand(-spread, spread), b.tgt.y, b.tgt.z + rand(-spread, spread)).sub(M).normalize();
-  bolts.push({ x: M.x, y: M.y, z: M.z, vx: D.x * 390, vy: D.y * 390, vz: D.z * 390, life: 2.5, src: t.i });
+  addBolt(M.x, M.y, M.z, D.x * 390, D.y * 390, D.z * 390, 2.5, t.i);
   b.kick = 1; t.flick = Math.min(1.6, t.flick + 0.45); flash(M.x, M.y, M.z, 0xff2408, 900, 70, 0.09); const k = 1 - 0.85 * t.cloak;
   FX.add.add(M.x, M.y, M.z, 0, 0, 0, 0.09, 9 * k, 1.3 * k, 0.5 * k, 1, 3.2, 1.6, 0, 0, 3); SFX.laser(M.x, M.y, M.z);
 }
-export function tracer(ax, ay, az, bx, by, bz, col, w = 0.022, speed = 340, spark = true) { const L = Math.hypot(bx - ax, by - ay, bz - az) || 1; tracers.push({ x: ax, y: ay, z: az, dx: (bx - ax) / L, dy: (by - ay) / L, dz: (bz - az) / L, L, s: 0, col, w, speed, spark }); }
+export function tracer(ax, ay, az, bx, by, bz, col, w = 0.022, speed = 340, spark = true) { const L = Math.hypot(bx - ax, by - ay, bz - az) || 1; const t = tracePool.take(); t.x = ax; t.y = ay; t.z = az; t.dx = (bx - ax) / L; t.dy = (by - ay) / L; t.dz = (bz - az) / L; t.L = L; t.s = 0; t.col = col; t.w = w; t.speed = speed; t.spark = spark; }
 
 function updateBatteries(dt) {
   for (const t of turrets) {
@@ -51,13 +54,13 @@ function updateBolts(dt) {
     }
     if (dead || b.life < 0) {
       if (b.steel) hooks.blast(b.x, b.y, b.z, 0.9, 30, 'bolt', b); else if (b.life >= 0) { if (b.y < 0.1) smoke(b.x, 0.2, b.z, 5, 2.4, [0.22, 0.24, 0.25], 1.2, 6, 0.3, 0.6); explode(b.x, b.y, b.z, b.rock ? 0.7 : 0.95); hooks.blast(b.x, b.y, b.z, b.rock ? 1.1 : 2.3, 62, 'bolt', b); SFX.impact(b.x, b.y, b.z); }
-      bolts[i] = bolts[bolts.length - 1]; bolts.pop(); continue;
+      boltPool.drop(i); continue;
     }
     const L = 0.026, k = 1 - 0.94 * cloakAt(b.x, b.y, b.z); streak(b.x - b.vx * L, b.y - b.vy * L, b.z - b.vz * L, b.x, b.y, b.z, 0.13, 12 * k, 0.42 * k, 0.12 * k);
   }
   for (let i = tracers.length - 1; i >= 0; i--) {
-    const t = tracers[i]; t.s += t.speed * dt; const e = Math.min(t.s, t.L), a = Math.max(0, Math.min(t.s - 7, t.L)); streak(t.x + t.dx * a, t.y + t.dy * a, t.z + t.dz * a, t.x + t.dx * e, t.y + t.dy * e, t.z + t.dz * e, t.w, ...t.col);
-    if (t.s >= t.L + 5) { if (t.spark) { const x = t.x + t.dx * t.L, y = t.y + t.dy * t.L, z = t.z + t.dz * t.L; if (t.spark !== true) t.spark(x, y, z, t.dx, t.dy, t.dz); else sparks(x, y, z, 4, 4, 5, 3, 1.4), smoke(x, y, z, 1, 0.5, [0.1, 0.1, 0.1], 0.7, 0.8, 0, 0.5); } tracers[i] = tracers[tracers.length - 1]; tracers.pop(); }
+    const t = tracers[i]; t.s += t.speed * dt; const e = Math.min(t.s, t.L), a = Math.max(0, Math.min(t.s - 7, t.L)); streak(t.x + t.dx * a, t.y + t.dy * a, t.z + t.dz * a, t.x + t.dx * e, t.y + t.dy * e, t.z + t.dz * e, t.w, t.col[0], t.col[1], t.col[2]);
+    if (t.s >= t.L + 5) { if (t.spark) { const x = t.x + t.dx * t.L, y = t.y + t.dy * t.L, z = t.z + t.dz * t.L; if (t.spark !== true) t.spark(x, y, z, t.dx, t.dy, t.dz); else sparks(x, y, z, 4, 4, 5, 3, 1.4), smoke(x, y, z, 1, 0.5, [0.1, 0.1, 0.1], 0.7, 0.8, 0, 0.5); } tracePool.drop(i); }
   }
 }
 
@@ -89,5 +92,5 @@ function updateMega(dt) {
     if (f >= 1) m.st = 'idle';
   }
 }
-export function resetCombat() { bolts.length = tracers.length = 0; mega.st = 'idle'; mega.cd = 16; if (beam) beam.visible = false; }
+export function resetCombat() { boltPool.reset(); tracePool.reset(); mega.st = 'idle'; mega.cd = 16; if (beam) beam.visible = false; }
 export function updateCombat(dt) { updateBatteries(dt); updateMega(dt); updateBolts(dt); }

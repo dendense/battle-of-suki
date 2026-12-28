@@ -1,7 +1,7 @@
 // Musik dan suara dialog untuk mode Director.
 // Musik: audio/music/M01.mp3 dan seterusnya. Selama berkasnya belum ada, musik sementara dimainkan synth di bawah ini.
 // Dialog: audio/voice/<kunci>.mp3. Pembicara lewat radio otomatis diberi warna suara radio.
-import { bus, slots, sample } from './audio.js';
+import { bus, slots, sample, scoreMode, audioState } from './audio.js';
 import { clamp } from './env.js';
 
 // key: nada dasar (MIDI), ch: urutan akord (selisih dari nada dasar), sisanya kekuatan tiap lapisan
@@ -17,6 +17,7 @@ const CUES = {
   M13: { bpm: 56, key: 41, ch: RISE, pad: 1, low: 0.9, brass: 0.9, drum: 0.5, solo: 0.4 }, M14: { bpm: 70, key: 38, ch: MIN, pad: 0.6, low: 0.35, solo: 0.7, tick: 0.2 },
   M15: { bpm: 52, key: 45, ch: HOPE, pad: 0.45, low: 0.2, solo: 0.8 }, M16: { bpm: 126, key: 41, ch: RISE, pad: 0.7, low: 1, ost: 1, drum: 1, brass: 0.9, solo: 0.4 },
   M19: { bpm: 48, key: 36, ch: DARK, pad: 0.55, low: 0.7, tick: 0.55, solo: 0.8 }, M20: { bpm: 132, key: 38, ch: MIN, pad: 0.6, low: 1, ost: 1, drum: 1, brass: 1 },
+  M21: { bpm: 72, key: 38, ch: MIN, pad: 0.8, low: 0.8, brass: 0.5, drum: 0.4, solo: 0.9 },
   M17: { bpm: 50, key: 41, ch: HOPE, pad: 0.7, low: 0.3, solo: 0.6 }, M18: { bpm: 54, key: 41, ch: HOPE, pad: 0.8, low: 0.5, solo: 0.8, brass: 0.25 },
 };
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -42,6 +43,9 @@ export function cue(id, sec = 2.4) {
 }
 export function pauseScore(v) { if (score.el) v ? score.el.a.pause() : score.el.a.play().catch(() => {}); }
 export function stopScore() { cue('', 0.6); stopVoice(); }
+// Musik yang sama dipakai saat bermain. Selama berkasnya belum ada, dengung perang di audio.js tetap dipakai
+export function battle(id, sec = 2) { if (audioState.film || !slots.music[id]) return; scoreMode(true); cue(id, sec); }
+export function endBattle() { stopScore(); scoreMode(false); }
 
 export function updateScore() {
   if (!S) return; const { ac } = bus(); if (ac.state !== 'running') return; const now = ac.currentTime, { C, o } = S, st = 15 / C.bpm; if (S.next < now) S.next = now + 0.05;

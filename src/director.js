@@ -211,7 +211,7 @@ export function filmEvent(ev, q, m) {
   if (ev === 'hurt') { beat('hurt1'); slow(0.3, 1.5); who('RUSDI', 'GATOT'); } if (ev === 'shot') { beat('shot2'); slow(0.25, 1.7); who('RUSDI', 'GATOT'); } if (ev === 'swap') beat('join2');
   if (ev === 'slip') { const n = act.slip = (act.slip || 0) + 1, L = BEATS.slip[n - 1]; if (L) { mark('slip' + n); say(L[0]); } want('case'); }
   if (ev === 'beam') { beat('beam2'); want('blast'); } if (ev === 'thrown') { beat('thrown2'); slow(0.22, 2.4); want('blast'); } if (ev === 'stumble') { beat('stumble2'); slow(0.5, 1); want('haul'); }
-  if (ev === 'up') { if (m === 'hurt') { after(0.5, () => beat('go1')); after(6.2, () => jump(q)); want('boots'); } if (m === 'thrown') { chapter('Two of us', ''); beat('drag2'); want('haul'); } if (m === 'stumble') want('trail'); }
+  if (ev === 'up') { if (m === 'hurt') { after(0.5, () => beat('go1')); after(6.2, () => jump(q)); want('boots'); } if (m === 'thrown') { chapter('Two of us', 'M21'); beat('drag2'); want('haul'); } if (m === 'stumble') want('trail'); }
   if (ev === 'jam') { hushTalk(); chapter('Somebody has to hold it', 'M19'); beat('jam2'); who('HENDRA', 'GATOT'); } if (ev === 'count' && m === 9) { beat('stay2'); want('alone'); }
 }
 export function filmDown(k) { if (k === 0) { chapter('Bunda', ''); cue('M10', 1.2); HUD.card(); hushTalk(); } if (k < 3) beat('down' + k); else { cue('M09', 4); beat('risen'); cam = null; } }

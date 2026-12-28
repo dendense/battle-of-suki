@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#070b0e">
-<title>Battle of Suki | Sound effects by elevenlabs.io</title>
+<title>Battle of Suki</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=LINE+Seed+JP:wght@400;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -31,7 +31,7 @@
 <main id="menu">
   <h1><span>Battle of</span> Suki</h1>
   <p class="lead">Year 6969. The four great continents of Ngawi have broken apart, and the dictators of Suki rule from behind this wall. King Nasir, Warlord of the Ngawi Empire, sends nearly three hundred soldiers to end it. No rifle can scratch what is waiting there. Get HAMMER and their bomb to the foot of each tower.</p>
-  <form id="who"><label for="nm">Sergeant</label><input id="nm" name="nm" type="text" maxlength="14" placeholder="Your name" autocomplete="off" autocapitalize="words" spellcheck="false"></form>
+  <form id="who"><label for="nm">Sergeant</label><input id="nm" name="nm" type="text" maxlength="14" placeholder="Your name" autocomplete="off" autocapitalize="words" spellcheck="false"><div class="gfx" role="group" aria-label="Graphics"><span>Graphics</span><button type="button" data-gfx="full">Full</button><button type="button" data-gfx="light">Light, faster</button></div></form>
   <div class="btns"><button id="go">Begin the assault</button><button id="go2" class="ghost">Skip to the beach</button><button id="go3" class="ghost">Director mode</button></div>
   <p class="hint">Director mode plays the whole story as a film. You only watch.</p>
   <dl><div><dt>W A S D</dt><dd>Move</dd></div><div><dt>Shift</dt><dd>Sprint</dd></div><div><dt>C</dt><dd>Crouch</dd></div><div><dt>Left click</dt><dd>Shield, while crouched</dd></div><div><dt>F</dt><dd>Send the bomb squad</dd></div><div><dt>Q</dt><dd>Scan the tower</dd></div><div><dt>Space</dt><dd>Jump</dd></div><div><dt>M</dt><dd>Sound</dd></div></dl>
@@ -39,7 +39,7 @@
   <p class="touch home">On iPhone, tap Share, then Add to Home Screen, to watch without the browser bars.</p>
   <footer>Copyright © 2026 Denslab Production. Sound effects by elevenlabs.io</footer>
 </main>
-<div id="pause"><h2>Paused</h2><div class="btns"><button id="resume">Resume</button><button id="quit" class="ghost">Main menu</button></div></div>
+<div id="pause"><h2>Paused</h2><div class="btns"><button id="resume">Resume</button><button id="quit" class="ghost">Main menu</button></div><div class="gfx" role="group" aria-label="Graphics"><span>Graphics</span><button type="button" data-gfx="full">Full</button><button type="button" data-gfx="light">Light, faster</button></div></div>
 <div id="over"><h2 id="ov-h"></h2><p id="ov-p"></p><dl><div><dt id="ov-a"></dt><dd>Soldiers alive</dd></div><div><dt id="ov-t"></dt><dd>Assault time</dd></div><div><dt id="ov-k"></dt><dd>Soldiers lost</dd></div><div><dt id="ov-d"></dt><dd>Times a medic saved you</dd></div></dl><div class="btns"><button id="again">Assault again</button><button id="tomenu" class="ghost">Main menu</button></div></div>
 <div id="load">Preparing the beach</div>
 <script type="module" src="src/main.js"></script>

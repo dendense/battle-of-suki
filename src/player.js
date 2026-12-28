@@ -21,8 +21,8 @@ function armGeo(S) {
   const b = new Builder().set({ color: 0x1b2024 });
   b.limb([0, 0, 0.16], [0, 0, -0.24], 0.058, 0.036, { seg: 14 }).limb([0, 0, -0.2], [0, -0.004, -0.275], 0.041, 0.037, { seg: 12, color: 0x101213 });
   b.box(0.088, 0.05, 0.27, { pos: [0, 0.034, -0.05], color: 0x4b555c, bevel: 0.018 }).box(0.07, 0.022, 0.2, { pos: [0, 0.066, -0.05], color: 0x2d3337, bevel: 0.008 }).box(0.1, 0.03, 0.05, { pos: [0, 0.03, 0.09], color: 0x67747c, bevel: 0.01 });
-  for (const s of [-1, 1]) { b.box(0.014, 0.05, 0.24, { pos: [s * 0.05, 0.022, -0.055], color: 0x67747c, bevel: 0.005 }); b.box(0.005, 0.012, 0.19, { pos: [s * 0.059, 0.026, -0.055], color: 0x2fd6ff, emis: 0.9, bevel: 0 }); }
-  for (const z of [-0.165, 0.07]) b.cyl(0.02, 0.024, 0.022, 12, { pos: [0, 0.074, z], color: 0x15181a }).cyl(0.011, 0.011, 0.026, 10, { pos: [0, 0.076, z], color: 0x7fe6ff, emis: 1.1 });
+  for (const s of [-1, 1]) { b.box(0.014, 0.05, 0.24, { pos: [s * 0.05, 0.022, -0.055], color: 0x67747c, bevel: 0.005 }); b.box(0.005, 0.012, 0.19, { pos: [s * 0.059, 0.026, -0.055], color: 0x2fd6ff, emis: 0.4, bevel: 0 }); }
+  for (const z of [-0.165, 0.07]) b.cyl(0.02, 0.024, 0.022, 12, { pos: [0, 0.074, z], color: 0x15181a }).cyl(0.011, 0.011, 0.026, 10, { pos: [0, 0.076, z], color: 0x7fe6ff, emis: 0.45 });
   // Kepalan bersarung
   b.sph(0.043, 14, 10, { pos: [0, 0, -0.3], scale: [0.98, 0.78, 1.15], color: 0x121517 }).box(0.062, 0.016, 0.052, { pos: [0, 0.032, -0.298], color: 0x3a4349, bevel: 0.007 });
   for (let k = 0; k < 4; k++) { const x = -0.029 + k * 0.0193, z = -0.34 + Math.abs(k - 1.4) * 0.004; b.limb([x, 0.014, z + 0.012], [x, -0.004, z - 0.02], 0.0112, 0.0105, { seg: 8, color: 0x1b2022 }).limb([x, -0.004, z - 0.02], [x, -0.034, z - 0.004], 0.0105, 0.0095, { seg: 8, color: 0x171b1d }).sph(0.0112, 8, 6, { pos: [x, -0.004, z - 0.02], color: 0x1b2022 }).box(0.015, 0.008, 0.018, { pos: [x, 0.024, z + 0.012], color: 0x3a4349, bevel: 0.003 }); }
@@ -91,6 +91,6 @@ export function updatePlayer(dt) {
   armL.position.set(lerp(-0.33, -0.33, q) + mx + 0.02 * sw * bA * h, lerp(-0.36 - 0.06 * run + 0.13 * run * sw, -0.265, q) + my - c1 * c1 * 0.014 * bA, lerp(-0.37 - 0.1 * run * sw, -0.45, q) + P.kick * 0.045 * q); armL.rotation.set(lerp(0.42 + 0.35 * run * sw, 0.16, q) - P.kick * 0.05, lerp(-0.42, -1.12, q) + mx * 1.4, lerp(0.35, 0.12, q));
   armR.position.set(0.33 + mx, -0.42 - 0.13 * run * sw - 0.35 * (1 - run) + my, -0.37 + 0.1 * run * sw); armR.rotation.set(0.42 - 0.35 * run * sw, 0.42 + mx * 1.4, -0.35); armR.visible = run > 0.05;
   plate.position.set(-0.04 + mx * 1.5, -0.12 + my * 1.5 - up * 0.012 * bA, 0.12 + P.kick * 0.05); plate.rotation.set(-0.03 - P.kick * 0.02, mx, 0);
-  gauge.scale.z = Math.max(0.02, P.e); const low = P.flat || P.e < 0.3, bl = P.deny > 0 ? 0.3 + 0.7 * (Math.sin(t * 40) > 0) : 1; gauge.material.color.setRGB((low ? 3 : 0.4) * bl, (low ? 0.9 : 1.9) * bl, (low ? 0.2 : 2.6) * bl);
+  gauge.scale.z = Math.max(0.02, P.e); const low = P.flat || P.e < 0.3, bl = P.deny > 0 ? 0.3 + 0.7 * (Math.sin(t * 40) > 0) : 1; gauge.material.color.setRGB((low ? 3 : 0.4) * bl, (low ? 0.9 : 1.9) * bl, (low ? 0.2 : 2.6) * bl).multiplyScalar(0.4);
 }
 let sT = 0; export function applyShake(c, dt) { G.shake = Math.max(0, G.shake - dt * (0.55 + G.shake * 1.1)); if (G.shake <= 0) return; sT += dt * 34; const a = Math.min(1.4, G.shake) ** 1.6; c.rotation.x += Math.sin(sT * 1.13) * Math.sin(sT * 0.71 + 2) * 0.045 * a; c.rotation.y += Math.sin(sT * 0.93 + 4) * Math.sin(sT * 0.61) * 0.045 * a; c.rotation.z += Math.sin(sT * 0.83 + 1) * 0.03 * a; c.position.y += Math.sin(sT * 1.31) * 0.06 * a; c.position.x += Math.sin(sT * 0.97 + 3) * 0.05 * a; }

@@ -6,7 +6,7 @@ import { relief } from './ships.js';
 import { turrets } from './turret.js';
 import { army, squads, player, A, aliveCount } from './army.js';
 import { mkSoldier } from './soldiers.js';
-import { bolts } from './combat.js';
+import { addBolt } from './combat.js';
 import { explode, smoke, sparks, FX } from './fx.js';
 import { SFX } from './audio.js';
 import { planApproach, approachPos, approach, landed, depart } from './flight.js';
@@ -43,7 +43,7 @@ export function updateWaves(dt) {
     if (s.st === 'off') continue; s.t += dt; const g = s.g;
     if (s.st === 'in') {
       const k = clamp(s.t / s.dur); approach(s, k); s.jet.value = 1 + smooth(0.6, 0.95, k) * 0.6;
-      if (k > s.doomAt - 0.1 && !s.shot) { s.shot = true; const L = turrets.filter((t) => t.active); if (L.length) { const t = pick(L); for (let n = 0; n < 9; n++) { t.muzzle(t.bat[n % 3], M); approachPos(s, clamp(k + 0.1 + n * 0.006), V); V.x += rand(-4, 4); V.y += rand(-3, 4); V.z += rand(-5, 5); V.sub(M); V.multiplyScalar(1 / (0.1 * s.dur)); bolts.push({ x: M.x, y: M.y, z: M.z, vx: V.x, vy: V.y, vz: V.z, life: 0.1 * s.dur + n * 0.02, src: t.i, air: true }); } t.flick = 1.5; SFX.laser(M.x, M.y, M.z); } }
+      if (k > s.doomAt - 0.1 && !s.shot) { s.shot = true; const L = turrets.filter((t) => t.active); if (L.length) { const t = pick(L); for (let n = 0; n < 9; n++) { t.muzzle(t.bat[n % 3], M); approachPos(s, clamp(k + 0.1 + n * 0.006), V); V.x += rand(-4, 4); V.y += rand(-3, 4); V.z += rand(-5, 5); V.sub(M); V.multiplyScalar(1 / (0.1 * s.dur)); addBolt(M.x, M.y, M.z, V.x, V.y, V.z, 0.1 * s.dur + n * 0.02, t.i, true); } t.flick = 1.5; SFX.laser(M.x, M.y, M.z); } }
       if (k >= s.doomAt) { approachPos(s, k + 0.01, V).sub(g.position).multiplyScalar(100 / s.dur); s.vx = V.x; s.vz = V.z; hitShip(s); s.vy = -4; } else if (k >= 1) { s.st = 'down'; s.t = 0; const y = s.y - 0.8; for (let n = 0; n < 6; n++) smoke(s.x + rand(-6, 6), y, s.z + rand(-6, 6), 1, 6, [0.1, 0.095, 0.09], 2.4, 1, 0, 0.5); SFX.clamp(); }
     } else if (s.st === 'hit') {
       s.vy -= 11 * dt; g.position.x += clamp(s.vx, -30, 30) * dt; g.position.y += s.vy * dt; g.position.z += s.vz * dt; g.rotation.x += s.sp[0] * dt * 0.5; g.rotation.y += s.sp[1] * dt; g.rotation.z += s.sp[2] * dt; s.jet.value = Math.random(); smoke(g.position.x, g.position.y + 2, g.position.z, 1, 6, [0.045, 0.045, 0.045], 6, 1, 1.5, 0.85); sparks(g.position.x, g.position.y + 1, g.position.z, 3, 8, 9, 4, 1); if (Math.random() < 0.3) burstGlow(V.copy(g.position), 0xff7a28, 0.7, 3, 0.4);

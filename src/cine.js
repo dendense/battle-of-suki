@@ -11,6 +11,7 @@ import { explode, smoke, sparks, FX, flash } from './fx.js';
 import { startMega, tracer } from './combat.js';
 import { applyShake, showGun } from './player.js';
 import { SFX, setLoop, setMusic, muffle } from './audio.js';
+import { battle } from './score.js';
 import { PX } from './post.js';
 import { HUD } from './hud.js';
 import { waves, sendShip } from './waves.js';
@@ -101,7 +102,7 @@ export function introShots() {
         W.power.value = t < 10.35 ? 0 : (t < 11.2 && Math.random() < 0.4 ? 0.15 : 1); G.shake = Math.max(G.shake, 0.55 * smooth(0.2, 3, t) * (1 - smooth(9.5, 10.6, t)) + 0.05); if (t > 2) for (const s of army) s.lookT = 0.18 + 0.45 * smooth(2, 9, t);
         if (t > 3.2 && t < 11.3) { const T0 = turrets[0], q = smooth(3.2, 11.3, t), up = Math.max(T0.baseY + 4, T0.root.position.y + HEIGHT * 0.72), C = this.cam ||= vista(T0, 0.5, 96), x = C.x + C.ux * 9 * q, z = C.z + C.uz * 9 * q; U.uFogA.value = 0.0085; G.shake = Math.max(G.shake, 0.6 * (1 - smooth(9.5, 10.6, t))); aim(x, groundY(x, z) + lerp(1.2, 1.9, q), z, T0.x + 8, up, T0.z, lerp(56, 66, q), dt, wob(t, 0.012)); return; } U.uFogA.value = FOGA;
         const T0 = turrets[0], top = T0.root.position.y + HEIGHT + 4, e = smooth(1, 2.6, t), ty = lerp(3.2, Math.max(4, top * 0.86), e), x = introCam.x, z = introCam.z - 0.4 * Math.min(1, t), y = groundY(x, z) + 1.7 - 0.12 * smooth(8, 11, t); aim(x + wob(t, 0.02), y, z, lerp(x, T0.x + 26 * smooth(9, 13, t), smooth(0.8, 2.6, t)), ty * (1 - 0.32 * smooth(11, 14, t)), lerp(z - 10, T0.z, smooth(0.8, 2.6, t)), lerp(70, 30, e) + 14 * smooth(11.3, 15, t), dt, wob(t, 0.01)); }, end() { turrets.forEach((t) => t.setUp(1)); } },
-    { dur: 4.6, start() { A.free = true; turrets.forEach((t) => { t.fire = true; for (const b of t.bat) b.t = rand(0.1, 0.7); }); for (const s of army) { s.halt = false; s.lookT = 0; } setMusic(0.6); setLoop('hum', 0.06); G.massacre = true; },
+    { dur: 4.6, start() { A.free = true; turrets.forEach((t) => { t.fire = true; for (const b of t.bat) b.t = rand(0.1, 0.7); }); for (const s of army) { s.halt = false; s.lookT = 0; } setMusic(0.6); battle('M06', 0.8); setLoop('hum', 0.06); G.massacre = true; },
       at: [[0.5, () => HUD.say(WHO.CAPT, 'TOWERS! GET TO THE ROCKS! RUN!', 2.4, 'loud')], [0.75, () => startCharge()], [1.2, () => sendShip([-52, 128], true)], [1.6, () => sendShip([8, 132], false)], [2.6, () => sendShip([-20, 120], true)]],
       update(t, dt) { const x = introCam.x, z = introCam.z - 0.4; G.shake = Math.max(G.shake, 0.3); const sw = Math.sin(t * 1.5) * 0.7; aim(x + sw * 0.4, groundY(x, z) + lerp(1.7, 1.25, smooth(0, 0.6, t)), z + t * 0.3, x - 26 + sw * 24, 10 - 5 * smooth(1, 3, t), z - 42, 74, dt, wob(t * 2, 0.02)); if (t > 0.5) mow(dt, 6); } },
     { dur: 7.4, start() { const t = turrets[0]; sendShip([-70, 178], true); sendShip([40, 188], true); strew(20, -62, -22, 160, 190); startMega(t, [-92, 176, 26, 189], 0.9, 4.2); this.x = -34; },
